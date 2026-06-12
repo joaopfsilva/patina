@@ -48,7 +48,9 @@ export function Histogram({ photo }: { photo: Photo }) {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [photo])
+    // Recompute only when the image or its edits change — not on rating/history updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo.id, photo.edits])
 
   return (
     <div className="histogram">

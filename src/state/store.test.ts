@@ -75,6 +75,34 @@ describe('store reducer', () => {
     expect(s.photos[0].history[1].edits.exposure).toBe(1)
   })
 
+  it('copy/paste transfers develop settings but not crop', () => {
+    let s = stateWithPhoto()
+    s = reducer(s, { type: 'addPhotos', photos: [makePhoto('b')] })
+    const edited = { ...cloneEdits(s.photos[0].edits), exposure: 2, crop: { x: 0, y: 0, w: 0.5, h: 0.5 } }
+    s = reducer(s, { type: 'setEdits', id: 'a', edits: edited })
+    s = reducer(s, { type: 'copySettings' }) // photo 'a' is selected
+    s = reducer(s, { type: 'pasteSettings', id: 'b' })
+    const b = s.photos[1]
+    expect(b.edits.exposure).toBe(2)
+    expect(b.edits.crop).toBeNull()
+    expect(b.history[b.historyIndex].label).toBe('Paste Settings')
+  })
+
+  it('paste without a copied clipboard is a no-op', () => {
+    let s = stateWithPhoto()
+    const before = s.photos[0]
+    s = reducer(s, { type: 'pasteSettings', id: 'a' })
+    expect(s.photos[0]).toBe(before)
+  })
+
+  it('adds and deletes user presets', () => {
+    let s = stateWithPhoto()
+    s = reducer(s, { type: 'addUserPreset', preset: { id: 'u1', name: 'Mine', settings: { contrast: 10 } } })
+    expect(s.userPresets.some((p) => p.id === 'u1')).toBe(true)
+    s = reducer(s, { type: 'deleteUserPreset', id: 'u1' })
+    expect(s.userPresets.some((p) => p.id === 'u1')).toBe(false)
+  })
+
   it('resetEdits returns to defaults as a new history entry', () => {
     let s = stateWithPhoto()
     s = reducer(s, { type: 'setEdits', id: 'a', edits: { ...cloneEdits(s.photos[0].edits), exposure: 2 } })

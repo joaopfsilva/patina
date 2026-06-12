@@ -42,6 +42,21 @@ export interface HistorySnapshot {
   edits: EditState
 }
 
+export interface CameraMeta {
+  make?: string
+  model?: string
+  iso?: number
+  shutter?: number
+  aperture?: number
+  focalLen?: number
+}
+
+export interface UserPreset {
+  id: string
+  name: string
+  settings: Partial<EditState>
+}
+
 export interface Photo {
   id: string
   name: string
@@ -51,6 +66,7 @@ export interface Photo {
   rating: number
   addedAt: number
   thumb: string
+  meta?: CameraMeta
   edits: EditState
   history: HistorySnapshot[]
   historyIndex: number

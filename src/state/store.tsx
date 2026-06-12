@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useReducer, type ReactNode } from 'react'
-import type { CatalogFilter, EditState, Module, Photo } from '../types'
-import { cloneEdits, defaultEdits } from '../lib/edits'
+import type { CatalogFilter, EditState, Module, Photo, UserPreset } from '../types'
+import { applyPreset, cloneEdits, defaultEdits } from '../lib/edits'
+import { ALL_GROUP_IDS, loadUserPresets, settingsFromEdits } from '../lib/userPresets'
 
 export interface AppState {
   photos: Photo[]
@@ -9,6 +10,8 @@ export interface AppState {
   filter: CatalogFilter
   cropMode: boolean
   showBefore: boolean
+  userPresets: UserPreset[]
+  clipboard: Partial<EditState> | null
 }
 
 export const initialState: AppState = {
@@ -18,6 +21,8 @@ export const initialState: AppState = {
   filter: 'all',
   cropMode: false,
   showBefore: false,
+  userPresets: loadUserPresets(),
+  clipboard: null,
 }
 
 export type Action =
@@ -35,6 +40,10 @@ export type Action =
   | { type: 'setThumb'; id: string; thumb: string }
   | { type: 'setCropMode'; on: boolean }
   | { type: 'setShowBefore'; on: boolean }
+  | { type: 'addUserPreset'; preset: UserPreset }
+  | { type: 'deleteUserPreset'; id: string }
+  | { type: 'copySettings' }
+  | { type: 'pasteSettings'; id: string }
 
 function updatePhoto(state: AppState, id: string, fn: (p: Photo) => Photo): AppState {
   return { ...state, photos: state.photos.map((p) => (p.id === id ? fn(p) : p)) }
@@ -96,6 +105,25 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, cropMode: action.on, showBefore: false }
     case 'setShowBefore':
       return { ...state, showBefore: action.on }
+    case 'addUserPreset':
+      return { ...state, userPresets: [...state.userPresets, action.preset] }
+    case 'deleteUserPreset':
+      return { ...state, userPresets: state.userPresets.filter((p) => p.id !== action.id) }
+    case 'copySettings': {
+      const photo = state.photos.find((p) => p.id === state.selectedId)
+      if (!photo) return state
+      return { ...state, clipboard: settingsFromEdits(photo.edits, ALL_GROUP_IDS) }
+    }
+    case 'pasteSettings': {
+      const clipboard = state.clipboard
+      if (!clipboard) return state
+      return updatePhoto(state, action.id, (p) => {
+        const edits = applyPreset(p.edits, { name: 'clipboard', settings: clipboard })
+        const history = p.history.slice(0, p.historyIndex + 1)
+        history.push({ label: 'Paste Settings', edits: cloneEdits(edits) })
+        return { ...p, edits, history, historyIndex: history.length - 1 }
+      })
+    }
   }
 }
 

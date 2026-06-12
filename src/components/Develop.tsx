@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp, useSelectedPhoto } from '../state/store'
 import type { CropRect, EditState } from '../types'
 import {
@@ -12,6 +12,8 @@ import {
   type SliderSpec,
 } from '../lib/edits'
 import { renderThumbnail } from '../lib/offscreen'
+import { newPresetId, settingsFromEdits } from '../lib/userPresets'
+import { CreatePresetDialog } from './CreatePresetDialog'
 import { CurveEditor } from './CurveEditor'
 import { Histogram } from './Histogram'
 import { HslPanel } from './HslPanel'
@@ -22,6 +24,7 @@ import { Slider } from './Slider'
 export function Develop() {
   const { state, dispatch } = useApp()
   const photo = useSelectedPhoto()
+  const [showCreatePreset, setShowCreatePreset] = useState(false)
 
   // Refresh the filmstrip/grid thumbnail after each committed edit.
   const historyIndex = photo?.historyIndex ?? -1
@@ -82,6 +85,46 @@ export function Develop() {
             ))}
           </div>
         </Panel>
+        <Panel
+          title="User Presets"
+          headerRight={
+            <button
+              className="panel-add"
+              title="Create preset from current settings"
+              onClick={() => setShowCreatePreset(true)}
+            >
+              +
+            </button>
+          }
+        >
+          <div className="preset-list">
+            {state.userPresets.length === 0 && (
+              <div className="preset-empty">Click + to save the current settings as a preset</div>
+            )}
+            {state.userPresets.map((p) => (
+              <div
+                key={p.id}
+                className="preset-item preset-user"
+                onClick={() => {
+                  setEdits(applyPreset(photo.edits, { name: p.name, settings: p.settings }))
+                  commit(`Preset: ${p.name}`)
+                }}
+              >
+                <span className="preset-name">{p.name}</span>
+                <span
+                  className="preset-delete"
+                  title="Delete preset"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    dispatch({ type: 'deleteUserPreset', id: p.id })
+                  }}
+                >
+                  ×
+                </span>
+              </div>
+            ))}
+          </div>
+        </Panel>
         <Panel title="History">
           <div className="history-list">
             {photo.history
@@ -127,6 +170,21 @@ export function Develop() {
           <span className="toolbar-name">
             {photo.name} — {photo.width} × {photo.height}
           </span>
+          <button
+            className="btn"
+            title="Copy develop settings (⌘⇧C)"
+            onClick={() => dispatch({ type: 'copySettings' })}
+          >
+            Copy
+          </button>
+          <button
+            className="btn"
+            title="Paste develop settings (⌘⇧V)"
+            disabled={!state.clipboard}
+            onClick={() => dispatch({ type: 'pasteSettings', id: photo.id })}
+          >
+            Paste
+          </button>
           <button className="btn" onClick={() => dispatch({ type: 'resetEdits', id: photo.id })}>
             Reset
           </button>
@@ -162,6 +220,19 @@ export function Develop() {
           {sliderGroup(EFFECTS_SLIDERS)}
         </Panel>
       </aside>
+
+      {showCreatePreset && (
+        <CreatePresetDialog
+          onClose={() => setShowCreatePreset(false)}
+          onCreate={(name, groups) => {
+            dispatch({
+              type: 'addUserPreset',
+              preset: { id: newPresetId(), name, settings: settingsFromEdits(photo.edits, groups) },
+            })
+            setShowCreatePreset(false)
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -5,7 +5,10 @@ import { Library } from './components/Library'
 import { TopBar } from './components/TopBar'
 import { importFiles, loadSamplePhotos } from './lib/importer'
 import { downloadBlob, exportJpeg } from './lib/offscreen'
+import { saveUserPresets } from './lib/userPresets'
 import { AppProvider, filterPhotos, useApp } from './state/store'
+
+const IMPORT_ACCEPT = 'image/*,.raf,.dng,.nef,.nrw,.arw,.cr2,.cr3,.orf,.rw2,.pef,.srw,.x3f,.tif,.tiff'
 
 let samplesRequested = false
 
@@ -14,6 +17,8 @@ function Shell() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepth = useRef(0)
   const [dragging, setDragging] = useState(false)
+  const [importing, setImporting] = useState(0)
+  const [importError, setImportError] = useState<string | null>(null)
 
   const photos = filterPhotos(state.photos, state.filter)
   const selected = state.photos.find((p) => p.id === state.selectedId) ?? null
@@ -24,6 +29,18 @@ function Shell() {
     samplesRequested = true
     void loadSamplePhotos().then((ps) => dispatch({ type: 'addPhotos', photos: ps, select: true }))
   }, [dispatch])
+
+  // Persist user presets whenever they change.
+  useEffect(() => {
+    saveUserPresets(state.userPresets)
+  }, [state.userPresets])
+
+  // Auto-dismiss import error toasts.
+  useEffect(() => {
+    if (!importError) return
+    const timer = setTimeout(() => setImportError(null), 6000)
+    return () => clearTimeout(timer)
+  }, [importError])
 
   const handleExport = useCallback(async () => {
     if (!selected) return
@@ -37,10 +54,18 @@ function Shell() {
   const handleImport = useCallback(
     async (files: FileList | null) => {
       if (!files || files.length === 0) return
-      const added = await importFiles(files)
-      if (added.length > 0) {
-        dispatch({ type: 'addPhotos', photos: added, select: true })
-        dispatch({ type: 'setModule', module: 'library' })
+      setImporting(files.length)
+      try {
+        const { photos: added, failed } = await importFiles(files)
+        if (added.length > 0) {
+          dispatch({ type: 'addPhotos', photos: added, select: true })
+          dispatch({ type: 'setModule', module: 'library' })
+        }
+        if (failed.length > 0) {
+          setImportError(`Couldn't import: ${failed.join(', ')}`)
+        }
+      } finally {
+        setImporting(0)
       }
     },
     [dispatch],
@@ -73,6 +98,16 @@ function Shell() {
       if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault()
         void handleExport()
+        return
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault()
+        dispatch({ type: 'copySettings' })
+        return
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
+        e.preventDefault()
+        if (state.selectedId) dispatch({ type: 'pasteSettings', id: state.selectedId })
         return
       }
       if (mod) return
@@ -155,7 +190,7 @@ function Shell() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept={IMPORT_ACCEPT}
         multiple
         hidden
         onChange={(e) => {
@@ -164,6 +199,13 @@ function Shell() {
         }}
       />
       {dragging && <div className="drop-overlay">Drop photos to import</div>}
+      {importing > 0 && (
+        <div className="toast">
+          <span className="spinner" />
+          Importing {importing} photo{importing === 1 ? '' : 's'}… RAW files can take a few seconds
+        </div>
+      )}
+      {importError && <div className="toast toast-error">{importError}</div>}
     </div>
   )
 }

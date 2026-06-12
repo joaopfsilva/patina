@@ -1,6 +1,7 @@
-import type { Photo } from '../types'
+import type { CameraMeta, Photo } from '../types'
 import { defaultEdits, cloneEdits } from './edits'
 import { putBitmap } from './imageStore'
+import { decodeImageFile, isImportableFile } from './raw/decode'
 import { generateSamples } from './samples'
 
 let uid = 0
@@ -18,7 +19,13 @@ function makeThumb(source: ImageBitmap | HTMLCanvasElement, maxEdge = 320): stri
   return canvas.toDataURL('image/jpeg', 0.82)
 }
 
-function makePhoto(name: string, title: string, bmp: ImageBitmap, thumb: string): Photo {
+function makePhoto(
+  name: string,
+  title: string,
+  bmp: ImageBitmap,
+  thumb: string,
+  meta?: CameraMeta,
+): Photo {
   const edits = defaultEdits()
   return {
     id: nextId(),
@@ -29,6 +36,7 @@ function makePhoto(name: string, title: string, bmp: ImageBitmap, thumb: string)
     rating: 0,
     addedAt: Date.now(),
     thumb,
+    meta,
     edits,
     history: [{ label: 'Import', edits: cloneEdits(edits) }],
     historyIndex: 0,
@@ -37,29 +45,39 @@ function makePhoto(name: string, title: string, bmp: ImageBitmap, thumb: string)
 
 export async function loadSamplePhotos(): Promise<Photo[]> {
   const samples = generateSamples()
-  const photos: Photo[] = []
-  for (const s of samples) {
-    const bmp = await createImageBitmap(s.canvas)
-    const photo = makePhoto(s.name, s.title, bmp, makeThumb(s.canvas))
-    putBitmap(photo.id, bmp)
-    photos.push(photo)
-  }
-  return photos
+  return Promise.all(
+    samples.map(async (s) => {
+      const bmp = await createImageBitmap(s.canvas)
+      const photo = makePhoto(s.name, s.title, bmp, makeThumb(s.canvas))
+      putBitmap(photo.id, bmp)
+      return photo
+    }),
+  )
 }
 
-export async function importFiles(files: Iterable<File>): Promise<Photo[]> {
+export interface ImportResult {
+  photos: Photo[]
+  failed: string[]
+}
+
+export async function importFiles(files: Iterable<File>): Promise<ImportResult> {
   const photos: Photo[] = []
+  const failed: string[] = []
   for (const file of files) {
-    if (!file.type.startsWith('image/')) continue
+    if (!isImportableFile(file)) {
+      failed.push(file.name)
+      continue
+    }
     try {
-      const bmp = await createImageBitmap(file)
+      const { bitmap, meta } = await decodeImageFile(file)
       const title = file.name.replace(/\.[^.]+$/, '')
-      const photo = makePhoto(file.name, title, bmp, makeThumb(bmp))
-      putBitmap(photo.id, bmp)
+      const photo = makePhoto(file.name, title, bitmap, makeThumb(bitmap), meta)
+      putBitmap(photo.id, bitmap)
       photos.push(photo)
-    } catch {
-      // Skip files the browser cannot decode (e.g. RAW); keep importing the rest.
+    } catch (err) {
+      console.warn(`Could not decode ${file.name}`, err)
+      failed.push(file.name)
     }
   }
-  return photos
+  return { photos, failed }
 }

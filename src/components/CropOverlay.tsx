@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { clamp } from '../lib/edits'
 import type { CropRect } from '../types'
 
 interface CropOverlayProps {
@@ -66,6 +67,8 @@ export function CropOverlay({ dispW, dispH, initialCrop, onApply, onCancel }: Cr
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
       if (e.key === 'Enter') {
         e.preventDefault()
         apply()
@@ -77,6 +80,18 @@ export function CropOverlay({ dispW, dispH, initialCrop, onApply, onCancel }: Cr
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  // Keep the rect proportional if the displayed image is resized while cropping.
+  const prevDims = useRef({ w: dispW, h: dispH })
+  useEffect(() => {
+    const prev = prevDims.current
+    if (prev.w !== dispW || prev.h !== dispH) {
+      const sx = dispW / prev.w
+      const sy = dispH / prev.h
+      setRect((r) => clampRect({ x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy }, dispW, dispH))
+      prevDims.current = { w: dispW, h: dispH }
+    }
+  }, [dispW, dispH])
 
   const setAspect = (id: string) => {
     setAspectId(id)
@@ -216,10 +231,6 @@ export function CropOverlay({ dispW, dispH, initialCrop, onApply, onCancel }: Cr
       </div>
     </div>
   )
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, v))
 }
 
 function clampRect(r: PxRect, dispW: number, dispH: number): PxRect {

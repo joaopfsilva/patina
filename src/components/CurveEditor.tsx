@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { CurvePoint } from '../types'
 import { curveFunction } from '../lib/curve'
+import { clamp } from '../lib/edits'
 
 interface CurveEditorProps {
   points: CurvePoint[]
@@ -26,7 +27,7 @@ export function CurveEditor({ points, onChange, onCommit }: CurveEditorProps) {
     const rect = svgRef.current!.getBoundingClientRect()
     const x = ((e.clientX - rect.left) / rect.width) * SIZE
     const y = ((e.clientY - rect.top) / rect.height) * SIZE
-    return { x: clamp01(x / SIZE), y: clamp01(1 - y / SIZE) }
+    return { x: clamp(x / SIZE, 0, 1), y: clamp(1 - y / SIZE, 0, 1) }
   }
 
   const handleDown = (e: React.PointerEvent) => {
@@ -123,8 +124,4 @@ export function CurveEditor({ points, onChange, onCommit }: CurveEditorProps) {
       ))}
     </svg>
   )
-}
-
-function clamp01(v: number): number {
-  return Math.min(1, Math.max(0, v))
 }

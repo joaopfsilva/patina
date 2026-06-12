@@ -766,6 +766,194 @@ input[type='range'].slider-input {
   pointer-events: none;
 }
 
+/* ---------- User presets ---------- */
+
+.panel-add {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 3px;
+}
+
+.panel-add:hover {
+  color: var(--text-bright);
+}
+
+.preset-user {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preset-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preset-delete {
+  color: var(--text-faint);
+  visibility: hidden;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.preset-user:hover .preset-delete {
+  visibility: visible;
+}
+
+.preset-delete:hover {
+  color: #e08080;
+}
+
+.preset-empty {
+  color: var(--text-faint);
+  font-size: 11px;
+  padding: 2px 10px 4px;
+  line-height: 1.5;
+}
+
+/* ---------- Modal ---------- */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modal-card {
+  background: #2b2b2b;
+  border: 1px solid #111;
+  border-radius: 6px;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  padding: 18px;
+  width: 320px;
+}
+
+.modal-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-bright);
+  margin-bottom: 12px;
+}
+
+.modal-input {
+  width: 100%;
+  background: #1e1e1e;
+  border: 1px solid #111;
+  border-radius: 3px;
+  color: #ddd;
+  padding: 6px 8px;
+  font-size: 13px;
+  outline: none;
+}
+
+.modal-input:focus {
+  border-color: #38678f;
+}
+
+.modal-section {
+  margin: 14px 0 6px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+
+.modal-checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+}
+
+.modal-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #b4b4b4;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.modal-check input {
+  accent-color: #38678f;
+  margin: 0;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* ---------- Toasts ---------- */
+
+.toast {
+  position: fixed;
+  left: 16px;
+  bottom: 102px;
+  background: rgba(34, 34, 34, 0.97);
+  border: 1px solid #111;
+  border-radius: 4px;
+  padding: 9px 14px;
+  color: #ccc;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 80;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+
+.toast-error {
+  border-color: #6e3030;
+  color: #e0b0b0;
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #555;
+  border-top-color: #ccc;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- RAW badge ---------- */
+
+.cell-img {
+  position: relative;
+}
+
+.cell-badge {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #cfe0f0;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  padding: 2px 5px;
+  border-radius: 2px;
+}
+
 /* ---------- Scrollbars ---------- */
 
 ::-webkit-scrollbar {

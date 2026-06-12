@@ -1,0 +1,79 @@
+# Lightroom Web
+
+A Lightroom-style photo editor that runs entirely in the browser — including
+real RAW decoding of Fujifilm `.RAF` files via LibRaw compiled to WebAssembly.
+
+![Stack](https://img.shields.io/badge/stack-Vite%20%2B%20React%20%2B%20TypeScript%20%2B%20WebGL-2d8ceb)
+
+## Run
+
+```bash
+pnpm install
+pnpm dev        # http://localhost:5173
+```
+
+```bash
+pnpm test       # unit tests (vitest)
+pnpm typecheck  # tsc --noEmit
+pnpm build      # production build
+```
+
+## Features
+
+**Library**
+- Thumbnail grid with catalog filters (All / Edited / Rated), star ratings (keys `0–5`)
+- Metadata panel incl. camera EXIF (model, shutter, aperture, ISO, focal length) read from RAW files
+- Import via `Import…` button or drag-and-drop; filmstrip across modules
+
+**Develop**
+- Real-time WebGL pipeline: white balance, exposure, contrast,
+  highlights/shadows, whites/blacks, clarity, vibrance/saturation,
+  interactive tone curve, 8-band HSL color mixer, sharpening, vignette, grain
+- Live RGB histogram, crop tool with aspect presets (`R`), before/after (`\`)
+- Per-photo edit history with undo/redo (`⌘Z` / `⇧⌘Z`)
+- Built-in presets + **user presets**: save current settings with
+  Lightroom-style group checkboxes, persisted in localStorage
+- Copy/paste develop settings between photos (`⇧⌘C` / `⇧⌘V`)
+- Full-resolution JPEG export (`⌘E` or the Export button)
+
+**File formats**
+- Anything the browser decodes natively (JPEG, PNG, WebP, AVIF, …)
+- TIFF via [UTIF](https://github.com/photopea/UTIF.js)
+- RAW via [libraw-wasm](https://www.npmjs.com/package/libraw-wasm):
+  Fujifilm `.RAF` (X-Trans demosaic), plus `.DNG .NEF .ARW .CR2 .CR3 .ORF .RW2 .PEF .SRW .X3F`.
+  Decoding a 24 MP RAF takes ~15–20 s (WASM, single-threaded) — watch the import toast.
+
+A CC0 Fujifilm X-T2 sample raw is kept at `public/sample-xt2.raf`
+(from [raw.pixls.us](https://raw.pixls.us), excluded from git) if you want to
+test RAW import without your own files.
+
+## Keyboard reference
+
+| Key | Action |
+|---|---|
+| `G` / `D` | Library / Develop module |
+| `R` | Crop tool |
+| `\` | Before / After |
+| `←` `→` | Previous / next photo |
+| `0–5` | Star rating |
+| `⌘Z` / `⇧⌘Z` | Undo / redo edit |
+| `⇧⌘C` / `⇧⌘V` | Copy / paste develop settings |
+| `⌘E` | Export JPEG |
+
+## Architecture notes
+
+- `src/lib/gl/` — single-pass WebGL1 fragment shader implementing the develop
+  pipeline; tone curve as a 256×1 LUT texture; LRU texture cache per renderer.
+- `src/lib/raw/decode.ts` — extension-routed decoders (native / UTIF / LibRaw);
+  LibRaw runs in its own Web Worker and decodes are serialized through a queue.
+- `src/state/store.tsx` — single reducer; per-photo history of immutable edit
+  snapshots powers undo/redo and the History panel.
+- Photos live in memory only (no catalog persistence yet); user presets persist
+  in localStorage.
+
+## Known limitations
+
+- 8-bit working space (LibRaw output is tone-mapped to 8-bit sRGB before GPU
+  upload) — fine for grading, not for heavy highlight recovery.
+- No local adjustments (masks/brushes), lens corrections, or rotation/straighten yet.
+- Catalog is in-memory: re-import after a page reload (presets do persist).

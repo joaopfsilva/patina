@@ -1,9 +1,14 @@
 import { memo, useState } from 'react'
+import { isRawFile } from '../lib/raw/decode'
 import { filterPhotos, useApp, useSelectedPhoto } from '../state/store'
 import type { CatalogFilter, Photo } from '../types'
 import { Histogram } from './Histogram'
 import { Panel } from './Panel'
 import { StarRating } from './StarRating'
+
+function formatShutter(s: number): string {
+  return s >= 1 ? `${s.toFixed(1)}s` : `1/${Math.round(1 / s)}`
+}
 
 const GridCell = memo(function GridCell({
   photo,
@@ -26,6 +31,7 @@ const GridCell = memo(function GridCell({
     >
       <div className="cell-img">
         <img src={photo.thumb} alt={photo.name} draggable={false} loading="lazy" />
+        {isRawFile(photo.name) && <span className="cell-badge">RAW</span>}
       </div>
       <div className="cell-meta">
         <span className="cell-name">{photo.name}</span>
@@ -144,6 +150,30 @@ export function Library() {
                     <td>Megapixels</td>
                     <td>{((selected.width * selected.height) / 1e6).toFixed(1)} MP</td>
                   </tr>
+                  {selected.meta?.model && (
+                    <tr>
+                      <td>Camera</td>
+                      <td>
+                        {[selected.meta.make, selected.meta.model].filter(Boolean).join(' ')}
+                      </td>
+                    </tr>
+                  )}
+                  {selected.meta?.iso ? (
+                    <tr>
+                      <td>Exposure</td>
+                      <td>
+                        {selected.meta.shutter ? `${formatShutter(selected.meta.shutter)} · ` : ''}
+                        {selected.meta.aperture ? `ƒ/${selected.meta.aperture.toFixed(1)} · ` : ''}
+                        ISO {selected.meta.iso}
+                      </td>
+                    </tr>
+                  ) : null}
+                  {selected.meta?.focalLen ? (
+                    <tr>
+                      <td>Focal length</td>
+                      <td>{selected.meta.focalLen.toFixed(0)} mm</td>
+                    </tr>
+                  ) : null}
                   <tr>
                     <td>Edits</td>
                     <td>{selected.history.length - 1}</td>

@@ -203,17 +203,15 @@ export class GLRenderer {
     gl.uniform1i(this.loc('uImage'), 0)
 
     const useCurve = !isIdentityCurve(e.curve)
-    if (useCurve) {
-      const key = JSON.stringify(e.curve)
-      gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(gl.TEXTURE_2D, this.curveTex)
-      if (key !== this.curveKey) {
-        this.uploadLut(buildCurveLut(e.curve))
-        this.curveKey = key
-      }
-    }
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, this.curveTex)
+    if (useCurve) {
+      const curveJson = JSON.stringify(e.curve)
+      if (curveJson !== this.curveKey) {
+        this.uploadLut(buildCurveLut(e.curve))
+        this.curveKey = curveJson
+      }
+    }
     gl.uniform1i(this.loc('uCurve'), 1)
 
     const crop = !opts.ignoreCrop && e.crop ? e.crop : { x: 0, y: 0, w: 1, h: 1 }
