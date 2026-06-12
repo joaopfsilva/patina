@@ -33,6 +33,9 @@ pnpm build      # production build
 - Per-photo edit history with undo/redo (`⌘Z` / `⇧⌘Z`)
 - Built-in presets + **user presets**: save current settings with
   Lightroom-style group checkboxes, persisted in localStorage
+- **Preset sharing**: export any user preset to a `.lrwpreset` file (hover a
+  preset → ⤓) and import presets from files (`Import…` in the panel header) —
+  send the file to anyone using the app
 - Copy/paste develop settings between photos (`⇧⌘C` / `⇧⌘V`)
 - Full-resolution JPEG export (`⌘E` or the Export button)
 
@@ -41,7 +44,24 @@ pnpm build      # production build
 - TIFF via [UTIF](https://github.com/photopea/UTIF.js)
 - RAW via [libraw-wasm](https://www.npmjs.com/package/libraw-wasm):
   Fujifilm `.RAF` (X-Trans demosaic), plus `.DNG .NEF .ARW .CR2 .CR3 .ORF .RW2 .PEF .SRW .X3F`.
-  Decoding a 24 MP RAF takes ~15–20 s (WASM, single-threaded) — watch the import toast.
+  Decoding a 24 MP RAF takes ~15–20 s (WASM, single-threaded); imports show a
+  progress bar that tracks per-file read → decode → finish stages.
+
+### Preset file format
+
+`.lrwpreset` files are JSON:
+
+```json
+{
+  "format": "lightroom-web-preset",
+  "version": 1,
+  "presets": [{ "name": "My Fuji Warm", "settings": { "temp": 25, "contrast": 18 } }]
+}
+```
+
+Imports are sanitized: unknown keys are dropped, values are clamped to slider
+ranges, and curve/HSL shapes are validated, so a malformed or malicious file
+can't corrupt the app. Duplicate names get a `(2)` suffix.
 
 A CC0 Fujifilm X-T2 sample raw is kept at `public/sample-xt2.raf`
 (from [raw.pixls.us](https://raw.pixls.us), excluded from git) if you want to

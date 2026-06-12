@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Develop } from './components/Develop'
 import { Filmstrip } from './components/Filmstrip'
+import { ImportProgressToast } from './components/ImportProgressToast'
 import { Library } from './components/Library'
 import { TopBar } from './components/TopBar'
 import { importFiles, loadSamplePhotos } from './lib/importer'
+import type { ImportProgress } from './lib/importProgress'
 import { downloadBlob, exportJpeg } from './lib/offscreen'
 import { saveUserPresets } from './lib/userPresets'
 import { AppProvider, filterPhotos, useApp } from './state/store'
@@ -17,8 +19,7 @@ function Shell() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepth = useRef(0)
   const [dragging, setDragging] = useState(false)
-  const [importing, setImporting] = useState(0)
-  const [importError, setImportError] = useState<string | null>(null)
+  const [importProgress, setImportProgress] = useState<ImportProgress | null>(null)
 
   const photos = filterPhotos(state.photos, state.filter)
   const selected = state.photos.find((p) => p.id === state.selectedId) ?? null
@@ -35,12 +36,12 @@ function Shell() {
     saveUserPresets(state.userPresets)
   }, [state.userPresets])
 
-  // Auto-dismiss import error toasts.
+  // Auto-dismiss notification toasts.
   useEffect(() => {
-    if (!importError) return
-    const timer = setTimeout(() => setImportError(null), 6000)
+    if (!state.notice) return
+    const timer = setTimeout(() => dispatch({ type: 'clearNotice' }), 6000)
     return () => clearTimeout(timer)
-  }, [importError])
+  }, [state.notice, dispatch])
 
   const handleExport = useCallback(async () => {
     if (!selected) return
@@ -54,18 +55,18 @@ function Shell() {
   const handleImport = useCallback(
     async (files: FileList | null) => {
       if (!files || files.length === 0) return
-      setImporting(files.length)
+      setImportProgress({ done: 0, total: files.length, currentName: null, stage: null })
       try {
-        const { photos: added, failed } = await importFiles(files)
+        const { photos: added, failed } = await importFiles(files, setImportProgress)
         if (added.length > 0) {
           dispatch({ type: 'addPhotos', photos: added, select: true })
           dispatch({ type: 'setModule', module: 'library' })
         }
         if (failed.length > 0) {
-          setImportError(`Couldn't import: ${failed.join(', ')}`)
+          dispatch({ type: 'notify', message: `Couldn't import: ${failed.join(', ')}`, kind: 'error' })
         }
       } finally {
-        setImporting(0)
+        setImportProgress(null)
       }
     },
     [dispatch],
@@ -199,13 +200,16 @@ function Shell() {
         }}
       />
       {dragging && <div className="drop-overlay">Drop photos to import</div>}
-      {importing > 0 && (
-        <div className="toast">
-          <span className="spinner" />
-          Importing {importing} photo{importing === 1 ? '' : 's'}… RAW files can take a few seconds
-        </div>
-      )}
-      {importError && <div className="toast toast-error">{importError}</div>}
+      <div className="toast-stack">
+        {importProgress && importProgress.done < importProgress.total && (
+          <ImportProgressToast progress={importProgress} />
+        )}
+        {state.notice && (
+          <div className={`toast ${state.notice.kind === 'error' ? 'toast-error' : ''}`}>
+            {state.notice.message}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

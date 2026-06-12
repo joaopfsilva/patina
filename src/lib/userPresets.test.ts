@@ -3,8 +3,13 @@ import { defaultEdits } from './edits'
 import {
   ALL_GROUP_IDS,
   loadUserPresets,
+  parsePresetFile,
+  presetFileName,
+  sanitizeSettings,
   saveUserPresets,
+  serializePresets,
   settingsFromEdits,
+  uniquePresetName,
 } from './userPresets'
 import type { UserPreset } from '../types'
 
@@ -74,5 +79,91 @@ describe('load/save user presets', () => {
     const loaded = loadUserPresets(store)
     expect(loaded).toHaveLength(1)
     expect(loaded[0].id).toBe('ok')
+  })
+})
+
+describe('preset file export/import', () => {
+  const preset: UserPreset = {
+    id: 'p1',
+    name: 'Fuji Warm',
+    settings: { temp: 25, contrast: 18, vibrance: 10 },
+  }
+
+  it('round-trips a preset through the file format', () => {
+    const text = serializePresets([preset])
+    const parsed = JSON.parse(text)
+    expect(parsed.format).toBe('lightroom-web-preset')
+    expect(parsed.version).toBe(1)
+    const imported = parsePresetFile(text)
+    expect(imported).toHaveLength(1)
+    expect(imported[0].name).toBe('Fuji Warm')
+    expect(imported[0].settings).toEqual(preset.settings)
+    expect(imported[0].id).not.toBe(preset.id) // fresh id on import
+  })
+
+  it('accepts bare arrays and single preset objects', () => {
+    expect(parsePresetFile(JSON.stringify([{ name: 'A', settings: { temp: 5 } }]))).toHaveLength(1)
+    expect(parsePresetFile(JSON.stringify({ name: 'B', settings: { tint: -5 } }))).toHaveLength(1)
+  })
+
+  it('rejects unrecognized containers and invalid JSON', () => {
+    expect(() => parsePresetFile('{"format":"other","presets":[]}')).toThrow()
+    expect(() => parsePresetFile('not json')).toThrow()
+    expect(() => parsePresetFile('42')).toThrow()
+  })
+
+  it('drops entries with no valid settings', () => {
+    const text = JSON.stringify([
+      { name: 'Empty', settings: { bogus: 1 } },
+      { name: 'Valid', settings: { exposure: 0.5 } },
+    ])
+    const imported = parsePresetFile(text)
+    expect(imported.map((p) => p.name)).toEqual(['Valid'])
+  })
+})
+
+describe('sanitizeSettings', () => {
+  it('clamps numbers to slider ranges and drops unknown keys', () => {
+    const s = sanitizeSettings({ exposure: 99, contrast: -500, evil: 'x', crop: { x: 0 } })!
+    expect(s.exposure).toBe(5)
+    expect(s.contrast).toBe(-100)
+    expect('evil' in s).toBe(false)
+    expect('crop' in s).toBe(false)
+  })
+
+  it('validates curve shape and clamps points', () => {
+    const good = sanitizeSettings({ curve: [{ x: -1, y: 2 }, { x: 1, y: 1 }] })!
+    expect(good.curve).toEqual([
+      { x: 0, y: 1 },
+      { x: 1, y: 1 },
+    ])
+    expect(sanitizeSettings({ curve: [{ x: 0, y: 0 }] })).toBeNull() // too few points
+    expect(sanitizeSettings({ curve: [{ x: 0, y: 'a' }, { x: 1, y: 1 }] })).toBeNull()
+  })
+
+  it('validates HSL band arrays', () => {
+    const hsl = { hue: Array(8).fill(0), sat: Array(8).fill(200), lum: Array(8).fill(-200) }
+    const s = sanitizeSettings({ hsl })!
+    expect(s.hsl!.sat.every((v) => v === 100)).toBe(true)
+    expect(s.hsl!.lum.every((v) => v === -100)).toBe(true)
+    expect(sanitizeSettings({ hsl: { hue: [0], sat: [], lum: [] } })).toBeNull()
+  })
+
+  it('rejects non-finite numbers', () => {
+    expect(sanitizeSettings({ exposure: NaN })).toBeNull()
+    expect(sanitizeSettings({ exposure: Infinity })).toBeNull()
+  })
+})
+
+describe('uniquePresetName / presetFileName', () => {
+  it('suffixes duplicate names', () => {
+    const taken = new Set(['Warm', 'Warm (2)'])
+    expect(uniquePresetName(taken, 'Warm')).toBe('Warm (3)')
+    expect(uniquePresetName(taken, 'Fresh')).toBe('Fresh')
+  })
+
+  it('slugifies file names', () => {
+    expect(presetFileName('My Fuji Warm!')).toBe('my-fuji-warm.lrwpreset')
+    expect(presetFileName('***')).toBe('preset.lrwpreset')
   })
 })

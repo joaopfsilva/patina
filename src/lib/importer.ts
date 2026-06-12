@@ -1,6 +1,7 @@
 import type { CameraMeta, Photo } from '../types'
 import { defaultEdits, cloneEdits } from './edits'
 import { putBitmap } from './imageStore'
+import type { ImportProgress, ImportStage } from './importProgress'
 import { decodeImageFile, isImportableFile } from './raw/decode'
 import { generateSamples } from './samples'
 
@@ -60,16 +61,25 @@ export interface ImportResult {
   failed: string[]
 }
 
-export async function importFiles(files: Iterable<File>): Promise<ImportResult> {
+export async function importFiles(
+  files: Iterable<File>,
+  onProgress?: (progress: ImportProgress) => void,
+): Promise<ImportResult> {
+  const list = [...files]
   const photos: Photo[] = []
   const failed: string[] = []
-  for (const file of files) {
+  const total = list.length
+  for (let i = 0; i < total; i++) {
+    const file = list[i]
+    const emit = (stage: ImportStage) =>
+      onProgress?.({ done: i, total, currentName: file.name, stage })
     if (!isImportableFile(file)) {
       failed.push(file.name)
       continue
     }
     try {
-      const { bitmap, meta } = await decodeImageFile(file)
+      const { bitmap, meta } = await decodeImageFile(file, emit)
+      emit('finishing')
       const title = file.name.replace(/\.[^.]+$/, '')
       const photo = makePhoto(file.name, title, bitmap, makeThumb(bitmap), meta)
       putBitmap(photo.id, bitmap)
@@ -79,5 +89,6 @@ export async function importFiles(files: Iterable<File>): Promise<ImportResult> 
       failed.push(file.name)
     }
   }
+  onProgress?.({ done: total, total, currentName: null, stage: null })
   return { photos, failed }
 }

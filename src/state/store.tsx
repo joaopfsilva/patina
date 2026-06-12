@@ -3,6 +3,11 @@ import type { CatalogFilter, EditState, Module, Photo, UserPreset } from '../typ
 import { applyPreset, cloneEdits, defaultEdits } from '../lib/edits'
 import { ALL_GROUP_IDS, loadUserPresets, settingsFromEdits } from '../lib/userPresets'
 
+export interface Notice {
+  message: string
+  kind: 'info' | 'error'
+}
+
 export interface AppState {
   photos: Photo[]
   selectedId: string | null
@@ -12,6 +17,7 @@ export interface AppState {
   showBefore: boolean
   userPresets: UserPreset[]
   clipboard: Partial<EditState> | null
+  notice: Notice | null
 }
 
 export const initialState: AppState = {
@@ -23,6 +29,7 @@ export const initialState: AppState = {
   showBefore: false,
   userPresets: loadUserPresets(),
   clipboard: null,
+  notice: null,
 }
 
 export type Action =
@@ -44,6 +51,8 @@ export type Action =
   | { type: 'deleteUserPreset'; id: string }
   | { type: 'copySettings' }
   | { type: 'pasteSettings'; id: string }
+  | { type: 'notify'; message: string; kind?: 'info' | 'error' }
+  | { type: 'clearNotice' }
 
 function updatePhoto(state: AppState, id: string, fn: (p: Photo) => Photo): AppState {
   return { ...state, photos: state.photos.map((p) => (p.id === id ? fn(p) : p)) }
@@ -124,6 +133,10 @@ export function reducer(state: AppState, action: Action): AppState {
         return { ...p, edits, history, historyIndex: history.length - 1 }
       })
     }
+    case 'notify':
+      return { ...state, notice: { message: action.message, kind: action.kind ?? 'info' } }
+    case 'clearNotice':
+      return state.notice ? { ...state, notice: null } : state
   }
 }
 

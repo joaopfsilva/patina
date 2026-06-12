@@ -51,21 +51,32 @@ export interface DecodedImage {
   meta?: CameraMeta
 }
 
-export async function decodeImageFile(file: File): Promise<DecodedImage> {
+export type DecodeStage = 'reading' | 'decoding'
+
+export async function decodeImageFile(
+  file: File,
+  onStage?: (stage: DecodeStage) => void,
+): Promise<DecodedImage> {
   switch (decoderFor(file.name)) {
     case 'raw':
-      return decodeRaw(file)
+      return decodeRaw(file, onStage)
     case 'tiff':
-      return decodeTiff(file)
+      return decodeTiff(file, onStage)
     default:
+      onStage?.('decoding')
       return { bitmap: await createImageBitmap(file) }
   }
 }
 
 // ---------- TIFF ----------
 
-async function decodeTiff(file: File): Promise<DecodedImage> {
+async function decodeTiff(
+  file: File,
+  onStage?: (stage: DecodeStage) => void,
+): Promise<DecodedImage> {
+  onStage?.('reading')
   const buf = await file.arrayBuffer()
+  onStage?.('decoding')
   const ifds = UTIF.decode(buf)
   if (!ifds.length) throw new Error('No image found in TIFF')
   // Multi-page TIFFs: pick the largest page.
@@ -99,8 +110,13 @@ function withLibRaw<T>(fn: (lr: LibRaw) => Promise<T>): Promise<T> {
   return run
 }
 
-async function decodeRaw(file: File): Promise<DecodedImage> {
+async function decodeRaw(
+  file: File,
+  onStage?: (stage: DecodeStage) => void,
+): Promise<DecodedImage> {
+  onStage?.('reading')
   const bytes = new Uint8Array(await file.arrayBuffer())
+  onStage?.('decoding')
   return withLibRaw(async (lr) => {
     await lr.open(bytes, {
       useCameraWb: true, // start from the white balance the camera recorded

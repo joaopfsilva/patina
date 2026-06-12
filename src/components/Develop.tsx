@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp, useSelectedPhoto } from '../state/store'
-import type { CropRect, EditState } from '../types'
+import type { CropRect, EditState, UserPreset } from '../types'
 import {
   DETAIL_SLIDERS,
   EFFECTS_SLIDERS,
@@ -11,8 +11,16 @@ import {
   applyPreset,
   type SliderSpec,
 } from '../lib/edits'
-import { renderThumbnail } from '../lib/offscreen'
-import { newPresetId, settingsFromEdits } from '../lib/userPresets'
+import { downloadBlob, renderThumbnail } from '../lib/offscreen'
+import {
+  PRESET_FILE_EXTENSION,
+  newPresetId,
+  parsePresetFile,
+  presetFileName,
+  serializePresets,
+  settingsFromEdits,
+  uniquePresetName,
+} from '../lib/userPresets'
 import { CreatePresetDialog } from './CreatePresetDialog'
 import { CurveEditor } from './CurveEditor'
 import { Histogram } from './Histogram'
@@ -25,6 +33,46 @@ export function Develop() {
   const { state, dispatch } = useApp()
   const photo = useSelectedPhoto()
   const [showCreatePreset, setShowCreatePreset] = useState(false)
+  const presetFileRef = useRef<HTMLInputElement>(null)
+
+  const exportPreset = (preset: UserPreset) => {
+    const blob = new Blob([serializePresets([preset])], { type: 'application/json' })
+    downloadBlob(blob, presetFileName(preset.name))
+  }
+
+  const importPresetFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    const taken = new Set(state.userPresets.map((p) => p.name))
+    let added = 0
+    const failed: string[] = []
+    for (const file of files) {
+      try {
+        const presets = parsePresetFile(await file.text())
+        if (presets.length === 0) {
+          failed.push(file.name)
+          continue
+        }
+        for (const preset of presets) {
+          const name = uniquePresetName(taken, preset.name)
+          taken.add(name)
+          dispatch({ type: 'addUserPreset', preset: { ...preset, name } })
+          added++
+        }
+      } catch {
+        failed.push(file.name)
+      }
+    }
+    if (added > 0) {
+      dispatch({ type: 'notify', message: `Imported ${added} preset${added === 1 ? '' : 's'}` })
+    }
+    if (failed.length > 0) {
+      dispatch({
+        type: 'notify',
+        message: `Not a valid preset file: ${failed.join(', ')}`,
+        kind: 'error',
+      })
+    }
+  }
 
   // Refresh the filmstrip/grid thumbnail after each committed edit.
   const historyIndex = photo?.historyIndex ?? -1
@@ -88,18 +136,30 @@ export function Develop() {
         <Panel
           title="User Presets"
           headerRight={
-            <button
-              className="panel-add"
-              title="Create preset from current settings"
-              onClick={() => setShowCreatePreset(true)}
-            >
-              +
-            </button>
+            <span className="panel-header-buttons">
+              <button
+                className="panel-add"
+                title="Create preset from current settings"
+                onClick={() => setShowCreatePreset(true)}
+              >
+                +
+              </button>
+              <button
+                className="panel-add panel-import"
+                title={`Import presets from ${PRESET_FILE_EXTENSION} files`}
+                onClick={() => presetFileRef.current?.click()}
+              >
+                Import…
+              </button>
+            </span>
           }
         >
           <div className="preset-list">
             {state.userPresets.length === 0 && (
-              <div className="preset-empty">Click + to save the current settings as a preset</div>
+              <div className="preset-empty">
+                Click + to save the current settings as a preset, or Import… to load shared{' '}
+                {PRESET_FILE_EXTENSION} files
+              </div>
             )}
             {state.userPresets.map((p) => (
               <div
@@ -112,7 +172,17 @@ export function Develop() {
               >
                 <span className="preset-name">{p.name}</span>
                 <span
-                  className="preset-delete"
+                  className="preset-action"
+                  title="Export preset to file"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    exportPreset(p)
+                  }}
+                >
+                  ⤓
+                </span>
+                <span
+                  className="preset-action preset-delete"
                   title="Delete preset"
                   onClick={(e) => {
                     e.stopPropagation()
@@ -124,6 +194,17 @@ export function Develop() {
               </div>
             ))}
           </div>
+          <input
+            ref={presetFileRef}
+            type="file"
+            accept={`${PRESET_FILE_EXTENSION},.json,application/json`}
+            multiple
+            hidden
+            onChange={(e) => {
+              void importPresetFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
         </Panel>
         <Panel title="History">
           <div className="history-list">
