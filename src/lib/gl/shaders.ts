@@ -1,0 +1,182 @@
+export const VERTEX_SHADER = `
+attribute vec2 aPos;
+varying vec2 vUv;
+
+void main() {
+  // Map clip space to top-left-origin UV space so image math matches CSS/canvas coords.
+  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`
+
+export const FRAGMENT_SHADER = `
+precision highp float;
+
+varying vec2 vUv;
+
+uniform sampler2D uImage;
+uniform sampler2D uCurve;
+uniform vec2 uTexel;       // texel size of the source image
+uniform vec4 uCrop;        // x, y, w, h in normalized image space (top-left origin)
+
+uniform float uTemp;       // -1..1
+uniform float uTint;       // -1..1
+uniform float uExposure;   // EV, -5..5
+uniform float uContrast;   // -1..1
+uniform float uHighlights; // -1..1
+uniform float uShadows;    // -1..1
+uniform float uWhites;     // -1..1
+uniform float uBlacks;     // -1..1
+uniform float uClarity;    // -1..1
+uniform float uVibrance;   // -1..1
+uniform float uSaturation; // -1..1
+uniform float uSharpen;    // 0..1
+uniform float uVignette;   // -1..1 (negative darkens corners)
+uniform float uGrain;      // 0..1
+uniform float uGrainSeed;
+uniform float uUseCurve;   // 1.0 when a non-identity tone curve is set
+uniform float uUseHsl;     // 1.0 when any HSL band adjustment is set
+
+uniform float uHslHue[8];  // -1..1 each
+uniform float uHslSat[8];
+uniform float uHslLum[8];
+uniform float uBandHues[8];
+
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 sampleImg(vec2 uv) {
+  return texture2D(uImage, uCrop.xy + uv * uCrop.zw).rgb;
+}
+
+vec3 rgb2hsv(vec3 c) {
+  vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+  vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+  vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+  float d = q.x - min(q.w, q.y);
+  float e = 1.0e-10;
+  return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+vec3 hsv2rgb(vec3 c) {
+  vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+  vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+  return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+void main() {
+  vec2 uv = vUv;
+  vec3 col = sampleImg(uv);
+
+  // --- Clarity (wide-radius local contrast) and sharpening (fine unsharp mask),
+  // computed on source luminance before tonal adjustments.
+  if (uClarity != 0.0 || uSharpen > 0.0) {
+    float l = dot(col, LUMA);
+
+    float ls = 0.0;
+    ls += dot(sampleImg(uv + vec2(uTexel.x, 0.0)), LUMA);
+    ls += dot(sampleImg(uv - vec2(uTexel.x, 0.0)), LUMA);
+    ls += dot(sampleImg(uv + vec2(0.0, uTexel.y)), LUMA);
+    ls += dot(sampleImg(uv - vec2(0.0, uTexel.y)), LUMA);
+    ls *= 0.25;
+
+    vec2 r = uTexel * 7.0;
+    float lc = 0.0;
+    lc += dot(sampleImg(uv + vec2(r.x, 0.0)), LUMA);
+    lc += dot(sampleImg(uv - vec2(r.x, 0.0)), LUMA);
+    lc += dot(sampleImg(uv + vec2(0.0, r.y)), LUMA);
+    lc += dot(sampleImg(uv - vec2(0.0, r.y)), LUMA);
+    lc += dot(sampleImg(uv + r * 0.7), LUMA);
+    lc += dot(sampleImg(uv - r * 0.7), LUMA);
+    lc /= 6.0;
+
+    float midW = clamp(1.0 - abs(l - 0.5) * 1.6, 0.0, 1.0);
+    float detail = (l - ls) * uSharpen * 1.5 + (l - lc) * uClarity * 0.9 * midW;
+    col += detail;
+  }
+
+  // --- White balance + exposure in pseudo-linear space.
+  vec3 lin = col * col;
+  lin.r *= 1.0 + uTemp * 0.5;
+  lin.b *= 1.0 - uTemp * 0.5;
+  lin.g *= 1.0 - uTint * 0.25;
+  lin *= exp2(uExposure);
+  col = sqrt(max(lin, 0.0));
+
+  float lum = dot(col, LUMA);
+
+  // --- Highlights / shadows recovery.
+  float hMask = smoothstep(0.45, 1.0, lum);
+  float sMask = 1.0 - smoothstep(0.0, 0.55, lum);
+  col *= 1.0 + uHighlights * hMask * 0.55;
+  col *= 1.0 + uShadows * sMask * 0.55;
+
+  // --- Whites / blacks endpoints.
+  col *= 1.0 + uWhites * 0.22;
+  col += uBlacks * 0.22 * (1.0 - smoothstep(0.0, 0.6, lum));
+
+  col = clamp(col, 0.0, 1.0);
+
+  // --- Contrast: smooth S-curve toward midpoint.
+  if (uContrast > 0.0) {
+    vec3 s = col * col * (3.0 - 2.0 * col);
+    col = mix(col, s, uContrast * 0.9);
+  } else {
+    col = mix(col, vec3(0.5) + (col - vec3(0.5)) * 0.72, -uContrast);
+  }
+
+  // --- Tone curve LUT.
+  if (uUseCurve > 0.5) {
+    col.r = texture2D(uCurve, vec2(col.r, 0.5)).r;
+    col.g = texture2D(uCurve, vec2(col.g, 0.5)).r;
+    col.b = texture2D(uCurve, vec2(col.b, 0.5)).r;
+  }
+
+  // --- HSL color mixer (8 bands).
+  if (uUseHsl > 0.5) {
+    vec3 hsv = rgb2hsv(col);
+    float hue = hsv.x * 360.0;
+    float satW = smoothstep(0.02, 0.25, hsv.y);
+    float hueShift = 0.0;
+    float satAdj = 0.0;
+    float lumAdj = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float d = abs(mod(hue - uBandHues[i] + 180.0, 360.0) - 180.0);
+      float w = max(0.0, 1.0 - d / 45.0);
+      hueShift += uHslHue[i] * w;
+      satAdj += uHslSat[i] * w;
+      lumAdj += uHslLum[i] * w;
+    }
+    hsv.x = fract(hsv.x + hueShift * (30.0 / 360.0) + 1.0);
+    hsv.y = clamp(hsv.y * (1.0 + satAdj * satW), 0.0, 1.0);
+    hsv.z = clamp(hsv.z * (1.0 + lumAdj * 0.45 * satW), 0.0, 1.0);
+    col = hsv2rgb(hsv);
+  }
+
+  // --- Vibrance (protects already-saturated pixels) and saturation.
+  float maxc = max(col.r, max(col.g, col.b));
+  float minc = min(col.r, min(col.g, col.b));
+  float pxSat = maxc - minc;
+  vec3 gray = vec3(dot(col, LUMA));
+  col = mix(gray, col, 1.0 + uSaturation);
+  col = mix(col, mix(gray, col, 1.0 + uVibrance), 1.0 - pxSat * 0.85);
+  col = clamp(col, 0.0, 1.0);
+
+  // --- Post-crop vignette.
+  vec2 vd = vUv - 0.5;
+  float vig = smoothstep(0.25, 0.85, length(vd) * 1.3);
+  col *= 1.0 + uVignette * vig * 0.85;
+
+  // --- Film grain.
+  if (uGrain > 0.0) {
+    float gn = hash(floor(vUv * 900.0) + uGrainSeed);
+    float gn2 = hash(floor(vUv * 900.0) + uGrainSeed + 7.31);
+    col += (gn + gn2 - 1.0) * uGrain * 0.12;
+  }
+
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`

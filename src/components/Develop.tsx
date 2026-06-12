@@ -1,0 +1,167 @@
+import { useEffect } from 'react'
+import { useApp, useSelectedPhoto } from '../state/store'
+import type { CropRect, EditState } from '../types'
+import {
+  DETAIL_SLIDERS,
+  EFFECTS_SLIDERS,
+  PRESENCE_SLIDERS,
+  PRESETS,
+  TONE_SLIDERS,
+  WB_SLIDERS,
+  applyPreset,
+  type SliderSpec,
+} from '../lib/edits'
+import { renderThumbnail } from '../lib/offscreen'
+import { CurveEditor } from './CurveEditor'
+import { Histogram } from './Histogram'
+import { HslPanel } from './HslPanel'
+import { Panel } from './Panel'
+import { PhotoCanvas } from './PhotoCanvas'
+import { Slider } from './Slider'
+
+export function Develop() {
+  const { state, dispatch } = useApp()
+  const photo = useSelectedPhoto()
+
+  // Refresh the filmstrip/grid thumbnail after each committed edit.
+  const historyIndex = photo?.historyIndex ?? -1
+  useEffect(() => {
+    if (!photo) return
+    const timer = setTimeout(() => {
+      const thumb = renderThumbnail(photo, photo.edits)
+      if (thumb) dispatch({ type: 'setThumb', id: photo.id, thumb })
+    }, 350)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo?.id, historyIndex])
+
+  if (!photo) {
+    return <div className="empty-state">Import photos to start developing</div>
+  }
+
+  const setEdits = (edits: EditState) => dispatch({ type: 'setEdits', id: photo.id, edits })
+  const commit = (label: string) => dispatch({ type: 'commit', id: photo.id, label })
+
+  const applyCrop = (crop: CropRect | null) => {
+    setEdits({ ...photo.edits, crop })
+    dispatch({ type: 'commit', id: photo.id, label: crop ? 'Crop' : 'Reset Crop' })
+    dispatch({ type: 'setCropMode', on: false })
+  }
+
+  const sliderGroup = (specs: SliderSpec[]) =>
+    specs.map((spec) => (
+      <Slider
+        key={spec.key}
+        label={spec.label}
+        value={photo.edits[spec.key]}
+        min={spec.min}
+        max={spec.max}
+        step={spec.step}
+        decimals={spec.decimals}
+        onChange={(v) => setEdits({ ...photo.edits, [spec.key]: v })}
+        onCommit={() => commit(spec.label)}
+      />
+    ))
+
+  return (
+    <div className="develop">
+      <aside className="side-panel side-left">
+        <Panel title="Presets">
+          <div className="preset-list">
+            {PRESETS.map((p) => (
+              <div
+                key={p.name}
+                className="preset-item"
+                onClick={() => {
+                  setEdits(applyPreset(photo.edits, p))
+                  commit(`Preset: ${p.name}`)
+                }}
+              >
+                {p.name}
+              </div>
+            ))}
+          </div>
+        </Panel>
+        <Panel title="History">
+          <div className="history-list">
+            {photo.history
+              .map((snap, i) => ({ snap, i }))
+              .reverse()
+              .map(({ snap, i }) => (
+                <div
+                  key={i}
+                  className={`history-item ${i === photo.historyIndex ? 'current' : ''}`}
+                  onClick={() => dispatch({ type: 'restoreHistory', id: photo.id, index: i })}
+                >
+                  {snap.label}
+                </div>
+              ))}
+          </div>
+        </Panel>
+      </aside>
+
+      <main className="center">
+        <PhotoCanvas
+          photo={photo}
+          showBefore={state.showBefore}
+          cropMode={state.cropMode}
+          onApplyCrop={applyCrop}
+          onCancelCrop={() => dispatch({ type: 'setCropMode', on: false })}
+        />
+        <div className="develop-toolbar">
+          <button
+            className={`btn tool-btn ${state.cropMode ? 'active' : ''}`}
+            title="Crop (R)"
+            onClick={() => dispatch({ type: 'setCropMode', on: !state.cropMode })}
+          >
+            Crop
+          </button>
+          <button
+            className={`btn tool-btn ${state.showBefore ? 'active' : ''}`}
+            title="Before / After (\)"
+            disabled={state.cropMode}
+            onClick={() => dispatch({ type: 'setShowBefore', on: !state.showBefore })}
+          >
+            Before / After
+          </button>
+          <span className="toolbar-name">
+            {photo.name} — {photo.width} × {photo.height}
+          </span>
+          <button className="btn" onClick={() => dispatch({ type: 'resetEdits', id: photo.id })}>
+            Reset
+          </button>
+        </div>
+      </main>
+
+      <aside className="side-panel side-right">
+        <Panel title="Histogram">
+          <Histogram photo={photo} />
+        </Panel>
+        <Panel title="Basic">
+          <div className="group-label">White Balance</div>
+          {sliderGroup(WB_SLIDERS)}
+          <div className="group-label">Tone</div>
+          {sliderGroup(TONE_SLIDERS)}
+          <div className="group-label">Presence</div>
+          {sliderGroup(PRESENCE_SLIDERS)}
+        </Panel>
+        <Panel title="Tone Curve">
+          <CurveEditor
+            points={photo.edits.curve}
+            onChange={(curve) => setEdits({ ...photo.edits, curve })}
+            onCommit={() => commit('Tone Curve')}
+          />
+        </Panel>
+        <Panel title="HSL / Color" defaultOpen={false}>
+          <HslPanel edits={photo.edits} onChange={setEdits} onCommit={commit} />
+        </Panel>
+        <Panel title="Detail" defaultOpen={false}>
+          {sliderGroup(DETAIL_SLIDERS)}
+        </Panel>
+        <Panel title="Effects" defaultOpen={false}>
+          {sliderGroup(EFFECTS_SLIDERS)}
+        </Panel>
+      </aside>
+    </div>
+  )
+}
