@@ -8,6 +8,7 @@ import { importFiles, loadSamplePhotos } from './lib/importer'
 import type { ImportProgress } from './lib/importProgress'
 import { downloadBlob, exportJpeg } from './lib/offscreen'
 import { saveUserPresets } from './lib/userPresets'
+import { isTauri, pickImportFiles, saveExport } from './platform'
 import { AppProvider, filterPhotos, useApp } from './state/store'
 
 const IMPORT_ACCEPT = 'image/*,.raf,.dng,.nef,.nrw,.arw,.cr2,.cr3,.orf,.rw2,.pef,.srw,.x3f,.tif,.tiff'
@@ -46,14 +47,19 @@ function Shell() {
   const handleExport = useCallback(async () => {
     if (!selected) return
     const blob = await exportJpeg(selected, selected.edits)
-    if (blob) {
-      const base = selected.name.replace(/\.[^.]+$/, '')
-      downloadBlob(blob, `${base}_edited.jpg`)
+    if (!blob) return
+    const filename = `${selected.name.replace(/\.[^.]+$/, '')}_edited.jpg`
+    // Native build: offer a real Save dialog. Web: trigger a download.
+    const savedNatively = await saveExport(blob, filename)
+    if (savedNatively) {
+      dispatch({ type: 'notify', message: `Exported ${filename}` })
+    } else {
+      downloadBlob(blob, filename)
     }
-  }, [selected])
+  }, [selected, dispatch])
 
   const handleImport = useCallback(
-    async (files: FileList | null) => {
+    async (files: FileList | File[] | null) => {
       if (!files || files.length === 0) return
       setImportProgress({ done: 0, total: files.length, currentName: null, stage: null })
       try {
@@ -71,6 +77,16 @@ function Shell() {
     },
     [dispatch],
   )
+
+  // Native build opens the OS file picker; web falls back to the hidden <input>.
+  const triggerImport = useCallback(async () => {
+    if (isTauri()) {
+      const files = await pickImportFiles()
+      if (files) await handleImport(files)
+    } else {
+      fileInputRef.current?.click()
+    }
+  }, [handleImport])
 
   // Global keyboard shortcuts, Lightroom-style.
   useEffect(() => {
@@ -177,7 +193,7 @@ function Shell() {
         void handleImport(e.dataTransfer.files)
       }}
     >
-      <TopBar onImport={() => fileInputRef.current?.click()} onExport={() => void handleExport()} />
+      <TopBar onImport={() => void triggerImport()} onExport={() => void handleExport()} />
       {state.module === 'library' ? <Library /> : <Develop />}
       <Filmstrip
         photos={photos}

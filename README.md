@@ -1,22 +1,53 @@
-# Lightroom Web
+# Lightroom
 
-A Lightroom-style photo editor that runs entirely in the browser — including
-real RAW decoding of Fujifilm `.RAF` files via LibRaw compiled to WebAssembly.
+A Lightroom-style photo editor that runs entirely client-side — including real
+RAW decoding of Fujifilm `.RAF` files via LibRaw. It ships as **two targets from
+one codebase**:
 
-![Stack](https://img.shields.io/badge/stack-Vite%20%2B%20React%20%2B%20TypeScript%20%2B%20WebGL-2d8ceb)
+1. **Web** — a static site you can host on a VPS (or any static host). See [deploy/README.md](deploy/README.md).
+2. **Native macOS app** — the same app wrapped in a [Tauri](https://tauri.app) shell (`src-tauri/`), with native file dialogs.
+
+![Stack](https://img.shields.io/badge/stack-Vite%20%2B%20React%20%2B%20TypeScript%20%2B%20WebGL%20%2B%20Tauri-2d8ceb)
 
 ## Run
 
 ```bash
 pnpm install
-pnpm dev        # http://localhost:5173
+pnpm dev          # web, http://localhost:5173
+pnpm tauri:dev    # native macOS window (same UI)
 ```
 
 ```bash
-pnpm test       # unit tests (vitest)
-pnpm typecheck  # tsc --noEmit
-pnpm build      # production build
+pnpm test         # unit tests (vitest)
+pnpm typecheck    # tsc --noEmit
+pnpm build        # web production build -> dist/
+pnpm tauri:build  # native app bundle -> src-tauri/target/release/bundle/ (.app + .dmg)
 ```
+
+> The native build needs Rust (`rustup`) and Xcode command-line tools. A `.dmg`
+> that opens without a Gatekeeper warning also needs an Apple Developer ID for
+> signing + notarization.
+>
+> `tauri:build` produces `Lightroom.app` (Apple Silicon, ~26 MB) and a `.dmg`.
+> The `.dmg` step uses AppleScript to lay out the disk-image window, so it needs
+> a desktop session — if it fails (e.g. over SSH/CI), the `.app` is still at
+> `src-tauri/target/release/bundle/macos/Lightroom.app`, or build just the app
+> with `pnpm tauri build --bundles app`.
+
+## Two targets, one codebase
+
+The web and native builds share **all** of `src/`. The only platform-specific
+code lives behind a thin seam in [src/platform/](src/platform/) — file open/save
+(browser APIs on web, native dialogs under Tauri), detected at runtime via
+`isTauri()`. Tauri packages are imported lazily inside those guards, so the web
+bundle never loads them.
+
+**Roadmap for heavy images (100 MP / 100 MB+):** the native app is where this
+scales. Planned, in order: native libraw decode (seconds, not the ~18 s WASM
+takes), proxy-based editing so interactivity is independent of image size, and
+full-resolution export rendered in tiles through the existing WebGL pipeline
+(so there's still one render path). The shared `src/platform` seam is where
+those native implementations plug in.
 
 ## Features
 

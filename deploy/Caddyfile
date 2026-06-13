@@ -1,0 +1,19 @@
+# Simplest VPS option: Caddy serves the static build with automatic HTTPS.
+# Replace `:80` with your domain (e.g. lightroom.example.com) to get a free
+# Let's Encrypt certificate automatically.
+#
+#   caddy run --config deploy/Caddyfile
+#
+# Point the `root` at wherever you copied `dist/` on the server.
+
+:80 {
+	root * /srv/lightroom
+	encode gzip zstd
+
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	header /index.html Cache-Control "no-cache"
+
+	try_files {path} /index.html
+	file_server
+}
