@@ -17,6 +17,59 @@ export interface HslAdjust {
   lum: number[]
 }
 
+/** One color-grading region: hue 0..360, sat 0..100, lum -100..100. */
+export interface ColorGradeRegion {
+  hue: number
+  sat: number
+  lum: number
+}
+
+export interface ColorGrade {
+  shadows: ColorGradeRegion
+  midtones: ColorGradeRegion
+  highlights: ColorGradeRegion
+  global: ColorGradeRegion
+  /** How much the three regions overlap (0..100). */
+  blending: number
+  /** Shifts the shadow/highlight luminance split (-100..100). */
+  balance: number
+}
+
+export type MaskType = 'radial' | 'linear'
+
+/** Local adjustments applied within a mask. Subset of the global tools. */
+export interface MaskAdjust {
+  exposure: number
+  contrast: number
+  highlights: number
+  shadows: number
+  whites: number
+  blacks: number
+  temp: number
+  tint: number
+  saturation: number
+  clarity: number
+}
+
+export interface Mask {
+  id: string
+  type: MaskType
+  name: string
+  invert: boolean
+  /** Radial geometry, normalized to the displayed image (0..1). */
+  cx: number
+  cy: number
+  rx: number
+  ry: number
+  feather: number
+  /** Linear geometry: gradient runs from (x1,y1) [full] to (x2,y2) [zero]. */
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  adjust: MaskAdjust
+}
+
 export interface EditState {
   temp: number
   tint: number
@@ -27,14 +80,19 @@ export interface EditState {
   whites: number
   blacks: number
   clarity: number
+  dehaze: number
   vibrance: number
   saturation: number
   curve: CurvePoint[]
   hsl: HslAdjust
+  colorGrade: ColorGrade
   sharpen: number
+  lumNR: number
+  colorNR: number
   vignette: number
   grain: number
   crop: CropRect | null
+  masks: Mask[]
 }
 
 export interface HistorySnapshot {

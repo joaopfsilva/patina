@@ -21,10 +21,12 @@ import {
   settingsFromEdits,
   uniquePresetName,
 } from '../lib/userPresets'
+import { ColorGradePanel } from './ColorGradePanel'
 import { CreatePresetDialog } from './CreatePresetDialog'
 import { CurveEditor } from './CurveEditor'
 import { Histogram } from './Histogram'
 import { HslPanel } from './HslPanel'
+import { MaskPanel } from './MaskPanel'
 import { Panel } from './Panel'
 import { PhotoCanvas } from './PhotoCanvas'
 import { Slider } from './Slider'
@@ -33,7 +35,15 @@ export function Develop() {
   const { state, dispatch } = useApp()
   const photo = useSelectedPhoto()
   const [showCreatePreset, setShowCreatePreset] = useState(false)
+  const [selectedMaskId, setSelectedMaskId] = useState<string | null>(null)
+  const [showMaskTint, setShowMaskTint] = useState(true)
   const presetFileRef = useRef<HTMLInputElement>(null)
+
+  // Mask ids are per-photo; drop the selection when the active photo changes.
+  const photoId = photo?.id
+  useEffect(() => {
+    setSelectedMaskId(null)
+  }, [photoId])
 
   const exportPreset = (preset: UserPreset) => {
     const blob = new Blob([serializePresets([preset])], { type: 'application/json' })
@@ -92,6 +102,8 @@ export function Develop() {
 
   const setEdits = (edits: EditState) => dispatch({ type: 'setEdits', id: photo.id, edits })
   const commit = (label: string) => dispatch({ type: 'commit', id: photo.id, label })
+
+  const selectedMask = photo.edits.masks.find((m) => m.id === selectedMaskId) ?? null
 
   const applyCrop = (crop: CropRect | null) => {
     setEdits({ ...photo.edits, crop })
@@ -229,6 +241,15 @@ export function Develop() {
           photo={photo}
           showBefore={state.showBefore}
           cropMode={state.cropMode}
+          mask={state.cropMode ? null : selectedMask}
+          showMaskTint={showMaskTint}
+          onMaskChange={(mask) =>
+            setEdits({
+              ...photo.edits,
+              masks: photo.edits.masks.map((m) => (m.id === mask.id ? mask : m)),
+            })
+          }
+          onMaskCommit={() => commit('Adjust Mask')}
           onApplyCrop={applyCrop}
           onCancelCrop={() => dispatch({ type: 'setCropMode', on: false })}
         />
@@ -293,6 +314,28 @@ export function Develop() {
         </Panel>
         <Panel title="HSL / Color" defaultOpen={false}>
           <HslPanel edits={photo.edits} onChange={setEdits} onCommit={commit} />
+        </Panel>
+        <Panel title="Color Grading" defaultOpen={false}>
+          <ColorGradePanel edits={photo.edits} onChange={setEdits} onCommit={commit} />
+        </Panel>
+        <Panel
+          title="Masking"
+          defaultOpen={false}
+          headerRight={
+            photo.edits.masks.length > 0 ? (
+              <span className="panel-count">{photo.edits.masks.length}</span>
+            ) : null
+          }
+        >
+          <MaskPanel
+            edits={photo.edits}
+            selectedMaskId={selectedMaskId}
+            showTint={showMaskTint}
+            onSelectMask={setSelectedMaskId}
+            onToggleTint={() => setShowMaskTint((v) => !v)}
+            onChange={setEdits}
+            onCommit={commit}
+          />
         </Panel>
         <Panel title="Detail" defaultOpen={false}>
           {sliderGroup(DETAIL_SLIDERS)}

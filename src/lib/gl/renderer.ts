@@ -1,8 +1,8 @@
-import type { EditState } from '../../types'
-import { defaultEdits } from '../edits'
+import type { ColorGradeRegion, EditState } from '../../types'
+import { defaultEdits, isDefaultColorGrade } from '../edits'
 import { buildCurveLut, isIdentityCurve } from '../curve'
 import { HSL_BAND_HUES } from '../edits'
-import { FRAGMENT_SHADER, VERTEX_SHADER } from './shaders'
+import { FRAGMENT_SHADER, MAX_MASKS, VERTEX_SHADER } from './shaders'
 
 export interface RenderOptions {
   /** Render with default develop settings (crop preserved) — used for Before view. */
@@ -227,9 +227,12 @@ export class GLRenderer {
     gl.uniform1f(this.loc('uWhites'), e.whites / 100)
     gl.uniform1f(this.loc('uBlacks'), e.blacks / 100)
     gl.uniform1f(this.loc('uClarity'), e.clarity / 100)
+    gl.uniform1f(this.loc('uDehaze'), e.dehaze / 100)
     gl.uniform1f(this.loc('uVibrance'), e.vibrance / 100)
     gl.uniform1f(this.loc('uSaturation'), e.saturation / 100)
     gl.uniform1f(this.loc('uSharpen'), e.sharpen / 150)
+    gl.uniform1f(this.loc('uLumNR'), e.lumNR / 100)
+    gl.uniform1f(this.loc('uColorNR'), e.colorNR / 100)
     gl.uniform1f(this.loc('uVignette'), e.vignette / 100)
     gl.uniform1f(this.loc('uGrain'), e.grain / 100)
     gl.uniform1f(this.loc('uGrainSeed'), seedFromKey(key))
@@ -245,7 +248,56 @@ export class GLRenderer {
     gl.uniform1fv(this.loc('uHslLum'), e.hsl.lum.map((v) => v / 100))
     gl.uniform1fv(this.loc('uBandHues'), HSL_BAND_HUES)
 
+    this.setColorGrade(e)
+    this.setMasks(opts.ignoreCrop ? { ...e, masks: [] } : e)
+
     gl.drawArrays(gl.TRIANGLES, 0, 6)
+  }
+
+  private setColorGrade(e: EditState) {
+    const gl = this.gl
+    const cg = e.colorGrade
+    gl.uniform1f(this.loc('uUseCG'), isDefaultColorGrade(cg) ? 0 : 1)
+    gl.uniform3fv(this.loc('uCGShadow'), hueChroma(cg.shadows))
+    gl.uniform3fv(this.loc('uCGMid'), hueChroma(cg.midtones))
+    gl.uniform3fv(this.loc('uCGHigh'), hueChroma(cg.highlights))
+    gl.uniform3fv(this.loc('uCGGlobal'), hueChroma(cg.global))
+    gl.uniform1f(this.loc('uCGShadowLum'), cg.shadows.lum / 100)
+    gl.uniform1f(this.loc('uCGMidLum'), cg.midtones.lum / 100)
+    gl.uniform1f(this.loc('uCGHighLum'), cg.highlights.lum / 100)
+    gl.uniform1f(this.loc('uCGGlobalLum'), cg.global.lum / 100)
+    gl.uniform1f(this.loc('uCGBalance'), cg.balance / 100)
+  }
+
+  private setMasks(e: EditState) {
+    const gl = this.gl
+    const masks = e.masks.slice(0, MAX_MASKS)
+    const type = new Float32Array(MAX_MASKS)
+    const invert = new Float32Array(MAX_MASKS)
+    const feather = new Float32Array(MAX_MASKS)
+    const geoA = new Float32Array(MAX_MASKS * 4)
+    const tone = new Float32Array(MAX_MASKS * 4)
+    const tone2 = new Float32Array(MAX_MASKS * 4)
+    const wb = new Float32Array(MAX_MASKS * 4)
+    masks.forEach((m, i) => {
+      type[i] = m.type === 'linear' ? 1 : 0
+      invert[i] = m.invert ? 1 : 0
+      feather[i] = m.feather
+      if (m.type === 'linear') geoA.set([m.x1, m.y1, m.x2, m.y2], i * 4)
+      else geoA.set([m.cx, m.cy, m.rx, m.ry], i * 4)
+      const a = m.adjust
+      tone.set([a.exposure, a.contrast / 100, a.highlights / 100, a.shadows / 100], i * 4)
+      tone2.set([a.whites / 100, a.blacks / 100, a.clarity / 100, a.saturation / 100], i * 4)
+      wb.set([a.temp / 100, a.tint / 100, 0, 0], i * 4)
+    })
+    gl.uniform1f(this.loc('uMaskCount'), masks.length)
+    gl.uniform1fv(this.loc('uMaskType'), type)
+    gl.uniform1fv(this.loc('uMaskInvert'), invert)
+    gl.uniform1fv(this.loc('uMaskFeather'), feather)
+    gl.uniform4fv(this.loc('uMaskGeoA'), geoA)
+    gl.uniform4fv(this.loc('uMaskTone'), tone)
+    gl.uniform4fv(this.loc('uMaskTone2'), tone2)
+    gl.uniform4fv(this.loc('uMaskWB'), wb)
   }
 
   /** Read back the current canvas contents as RGBA bytes (used for histograms). */
@@ -271,4 +323,34 @@ function seedFromKey(key: string): number {
   let h = 0
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 997
   return h / 997
+}
+
+/** Convert a color-grading region (hue 0..360, sat 0..100) to a zero-luma chroma vector. */
+function hueChroma(region: ColorGradeRegion): Float32Array {
+  const [r, g, b] = hsvToRgb(region.hue / 360, 1, 1)
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const s = region.sat / 100
+  return new Float32Array([(r - luma) * s, (g - luma) * s, (b - luma) * s])
+}
+
+function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
+  const i = Math.floor(h * 6)
+  const f = h * 6 - i
+  const p = v * (1 - s)
+  const q = v * (1 - f * s)
+  const t = v * (1 - (1 - f) * s)
+  switch (i % 6) {
+    case 0:
+      return [v, t, p]
+    case 1:
+      return [q, v, p]
+    case 2:
+      return [p, v, t]
+    case 3:
+      return [p, q, v]
+    case 4:
+      return [t, p, v]
+    default:
+      return [v, p, q]
+  }
 }

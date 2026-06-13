@@ -27,8 +27,14 @@ pnpm build      # production build
 
 **Develop**
 - Real-time WebGL pipeline: white balance, exposure, contrast,
-  highlights/shadows, whites/blacks, clarity, vibrance/saturation,
-  interactive tone curve, 8-band HSL color mixer, sharpening, vignette, grain
+  highlights/shadows, whites/blacks, clarity, dehaze, vibrance/saturation,
+  interactive tone curve, 8-band HSL color mixer, sharpening,
+  luminance + color noise reduction, vignette, grain
+- **Local adjustments (masking)**: radial and linear gradient masks, each with
+  its own exposure/contrast/highlights/shadows/whites/blacks/temp/tint/
+  saturation/clarity, feather, and invert — edited with on-canvas handles
+- **Color grading**: 3-way color wheels (shadows / midtones / highlights /
+  global) with per-region luminance, plus blending and balance
 - Live RGB histogram, crop tool with aspect presets (`R`), before/after (`\`)
 - Per-photo edit history with undo/redo (`⌘Z` / `⇧⌘Z`)
 - Built-in presets + **user presets**: save current settings with
@@ -95,5 +101,8 @@ test RAW import without your own files.
 
 - 8-bit working space (LibRaw output is tone-mapped to 8-bit sRGB before GPU
   upload) — fine for grading, not for heavy highlight recovery.
-- No local adjustments (masks/brushes), lens corrections, or rotation/straighten yet.
+- Masks cover radial + linear gradients; brush masking, healing/clone,
+  lens corrections, and geometry/straighten are not implemented yet.
+- Masks are stored in cropped-display coordinates, so re-cropping a photo
+  shifts existing masks.
 - Catalog is in-memory: re-import after a page reload (presets do persist).

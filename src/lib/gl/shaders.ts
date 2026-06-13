@@ -1,3 +1,5 @@
+export const MAX_MASKS = 8
+
 export const VERTEX_SHADER = `
 attribute vec2 aPos;
 varying vec2 vUv;
@@ -28,9 +30,12 @@ uniform float uShadows;    // -1..1
 uniform float uWhites;     // -1..1
 uniform float uBlacks;     // -1..1
 uniform float uClarity;    // -1..1
+uniform float uDehaze;     // -1..1
 uniform float uVibrance;   // -1..1
 uniform float uSaturation; // -1..1
 uniform float uSharpen;    // 0..1
+uniform float uLumNR;      // 0..1
+uniform float uColorNR;    // 0..1
 uniform float uVignette;   // -1..1 (negative darkens corners)
 uniform float uGrain;      // 0..1
 uniform float uGrainSeed;
@@ -41,6 +46,28 @@ uniform float uHslHue[8];  // -1..1 each
 uniform float uHslSat[8];
 uniform float uHslLum[8];
 uniform float uBandHues[8];
+
+// --- Color grading: per-region chroma tints (zero-luma) + luminance, plus blend/balance.
+uniform float uUseCG;
+uniform vec3 uCGShadow;
+uniform vec3 uCGMid;
+uniform vec3 uCGHigh;
+uniform vec3 uCGGlobal;
+uniform float uCGShadowLum;
+uniform float uCGMidLum;
+uniform float uCGHighLum;
+uniform float uCGGlobalLum;
+uniform float uCGBalance;  // -1..1
+
+// --- Masks (local adjustments).
+uniform float uMaskCount;
+uniform float uMaskType[8];    // 0 = radial, 1 = linear
+uniform float uMaskInvert[8];  // 0/1
+uniform vec4 uMaskGeoA[8];     // radial: (cx,cy,rx,ry) ; linear: (x1,y1,x2,y2)
+uniform float uMaskFeather[8]; // radial feather 0..1
+uniform vec4 uMaskTone[8];     // exposure, contrast, highlights, shadows
+uniform vec4 uMaskTone2[8];    // whites, blacks, clarity, saturation
+uniform vec4 uMaskWB[8];       // temp, tint, _, _
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -67,13 +94,90 @@ float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
 }
 
+void nrTap(vec2 uv, vec2 off, float l0, inout vec3 acc, inout float wsum) {
+  vec3 s = sampleImg(uv + off);
+  // Range weight stops the blur at edges (large luma difference => low weight).
+  float rw = 1.0 - smoothstep(0.0, 0.22, abs(dot(s, LUMA) - l0));
+  acc += s * rw;
+  wsum += rw;
+}
+
+/** Local develop applied inside a mask. Mirrors the global tonal math in compact form. */
+vec3 applyLocal(vec3 col, vec4 tone, vec4 tone2, vec2 wb, float clarityDetail) {
+  float exposure = tone.x;
+  float contrast = tone.y;
+  float highlights = tone.z;
+  float shadows = tone.w;
+  float whites = tone2.x;
+  float blacks = tone2.y;
+  float clarity = tone2.z;
+  float sat = tone2.w;
+
+  vec3 c = col;
+
+  float l0 = dot(c, LUMA);
+  float midW = clamp(1.0 - abs(l0 - 0.5) * 1.6, 0.0, 1.0);
+  c += clarityDetail * clarity * 0.9 * midW;
+
+  vec3 lin = c * c;
+  lin.r *= 1.0 + wb.x * 0.5;
+  lin.b *= 1.0 - wb.x * 0.5;
+  lin.g *= 1.0 - wb.y * 0.25;
+  lin *= exp2(exposure);
+  c = sqrt(max(lin, 0.0));
+
+  float lum = dot(c, LUMA);
+  c *= 1.0 + highlights * smoothstep(0.45, 1.0, lum) * 0.55;
+  c *= 1.0 + shadows * (1.0 - smoothstep(0.0, 0.55, lum)) * 0.55;
+  c *= 1.0 + whites * 0.22;
+  c += blacks * 0.22 * (1.0 - smoothstep(0.0, 0.6, lum));
+  c = clamp(c, 0.0, 1.0);
+
+  if (contrast > 0.0) {
+    vec3 s = c * c * (3.0 - 2.0 * c);
+    c = mix(c, s, contrast * 0.9);
+  } else {
+    c = mix(c, vec3(0.5) + (c - vec3(0.5)) * 0.72, -contrast);
+  }
+
+  vec3 g = vec3(dot(c, LUMA));
+  c = mix(g, c, 1.0 + sat);
+  return clamp(c, 0.0, 1.0);
+}
+
 void main() {
   vec2 uv = vUv;
   vec3 col = sampleImg(uv);
 
-  // --- Clarity (wide-radius local contrast) and sharpening (fine unsharp mask),
-  // computed on source luminance before tonal adjustments.
-  if (uClarity != 0.0 || uSharpen > 0.0) {
+  // --- Noise reduction: edge-aware luma/chroma smoothing on the source.
+  if (uLumNR > 0.0 || uColorNR > 0.0) {
+    float l0 = dot(col, LUMA);
+    vec3 acc = col;
+    float wsum = 1.0;
+    vec2 px = uTexel;
+    nrTap(uv, vec2(px.x, 0.0), l0, acc, wsum);
+    nrTap(uv, vec2(-px.x, 0.0), l0, acc, wsum);
+    nrTap(uv, vec2(0.0, px.y), l0, acc, wsum);
+    nrTap(uv, vec2(0.0, -px.y), l0, acc, wsum);
+    nrTap(uv, vec2(px.x, px.y), l0, acc, wsum);
+    nrTap(uv, vec2(-px.x, px.y), l0, acc, wsum);
+    nrTap(uv, vec2(px.x, -px.y), l0, acc, wsum);
+    nrTap(uv, vec2(-px.x, -px.y), l0, acc, wsum);
+    nrTap(uv, vec2(px.x, 0.0) * 2.0, l0, acc, wsum);
+    nrTap(uv, vec2(-px.x, 0.0) * 2.0, l0, acc, wsum);
+    nrTap(uv, vec2(0.0, px.y) * 2.0, l0, acc, wsum);
+    nrTap(uv, vec2(0.0, -px.y) * 2.0, l0, acc, wsum);
+    vec3 mean = acc / wsum;
+    float lm = dot(mean, LUMA);
+    float newL = mix(l0, lm, uLumNR);
+    vec3 newChroma = mix(col - l0, mean - lm, uColorNR);
+    col = clamp(vec3(newL) + newChroma, 0.0, 1.0);
+  }
+
+  // --- Detail signals for clarity, sharpening, and local-mask clarity.
+  float clarityDetail = 0.0;
+  bool anyMask = uMaskCount > 0.5;
+  if (uClarity != 0.0 || uSharpen > 0.0 || anyMask) {
     float l = dot(col, LUMA);
 
     float ls = 0.0;
@@ -93,9 +197,9 @@ void main() {
     lc += dot(sampleImg(uv - r * 0.7), LUMA);
     lc /= 6.0;
 
+    clarityDetail = l - lc;
     float midW = clamp(1.0 - abs(l - 0.5) * 1.6, 0.0, 1.0);
-    float detail = (l - ls) * uSharpen * 1.5 + (l - lc) * uClarity * 0.9 * midW;
-    col += detail;
+    col += (l - ls) * uSharpen * 1.5 + clarityDetail * uClarity * 0.9 * midW;
   }
 
   // --- White balance + exposure in pseudo-linear space.
@@ -128,6 +232,15 @@ void main() {
     col = mix(col, vec3(0.5) + (col - vec3(0.5)) * 0.72, -uContrast);
   }
 
+  // --- Dehaze: local-contrast + saturation lift, with veiling-light removal when positive.
+  if (uDehaze != 0.0) {
+    vec3 d = (col - 0.5) * (1.0 + uDehaze * (uDehaze > 0.0 ? 0.5 : 0.3)) + 0.5;
+    if (uDehaze > 0.0) d -= uDehaze * 0.05;
+    vec3 dg = vec3(dot(d, LUMA));
+    d = mix(dg, d, 1.0 + uDehaze * 0.4);
+    col = clamp(d, 0.0, 1.0);
+  }
+
   // --- Tone curve LUT.
   if (uUseCurve > 0.5) {
     col.r = texture2D(uCurve, vec2(col.r, 0.5)).r;
@@ -144,8 +257,8 @@ void main() {
     float satAdj = 0.0;
     float lumAdj = 0.0;
     for (int i = 0; i < 8; i++) {
-      float d = abs(mod(hue - uBandHues[i] + 180.0, 360.0) - 180.0);
-      float w = max(0.0, 1.0 - d / 45.0);
+      float dh = abs(mod(hue - uBandHues[i] + 180.0, 360.0) - 180.0);
+      float w = max(0.0, 1.0 - dh / 45.0);
       hueShift += uHslHue[i] * w;
       satAdj += uHslSat[i] * w;
       lumAdj += uHslLum[i] * w;
@@ -156,6 +269,19 @@ void main() {
     col = hsv2rgb(hsv);
   }
 
+  // --- Color grading: tint shadows / midtones / highlights / global.
+  if (uUseCG > 0.5) {
+    float L = dot(col, LUMA);
+    float split = 0.5 + uCGBalance * 0.3;
+    float shW = 1.0 - smoothstep(0.0, split, L);
+    float hiW = smoothstep(split, 1.0, L);
+    float miW = clamp(1.0 - shW - hiW, 0.0, 1.0);
+    col += (uCGShadow * shW + uCGMid * miW + uCGHigh * hiW + uCGGlobal) * 0.6;
+    float lAdj = uCGShadowLum * shW + uCGMidLum * miW + uCGHighLum * hiW + uCGGlobalLum;
+    col *= 1.0 + lAdj * 0.3;
+    col = clamp(col, 0.0, 1.0);
+  }
+
   // --- Vibrance (protects already-saturated pixels) and saturation.
   float maxc = max(col.r, max(col.g, col.b));
   float minc = min(col.r, min(col.g, col.b));
@@ -164,6 +290,30 @@ void main() {
   col = mix(gray, col, 1.0 + uSaturation);
   col = mix(col, mix(gray, col, 1.0 + uVibrance), 1.0 - pxSat * 0.85);
   col = clamp(col, 0.0, 1.0);
+
+  // --- Local adjustment masks. Inlined so uniform arrays are indexed by the
+  // loop variable (GLSL ES 1.0 forbids indexing them with anything else).
+  if (anyMask) {
+    for (int i = 0; i < 8; i++) {
+      if (float(i) >= uMaskCount) break;
+      vec4 geo = uMaskGeoA[i];
+      float w;
+      if (uMaskType[i] < 0.5) {
+        vec2 d = (vUv - geo.xy) / max(geo.zw, vec2(1e-4));
+        float feather = clamp(uMaskFeather[i], 0.001, 1.0);
+        w = 1.0 - smoothstep(1.0 - feather, 1.0, length(d));
+      } else {
+        vec2 axis = geo.zw - geo.xy;
+        float t = dot(vUv - geo.xy, axis) / max(dot(axis, axis), 1e-6);
+        w = 1.0 - smoothstep(0.0, 1.0, clamp(t, 0.0, 1.0));
+      }
+      if (uMaskInvert[i] > 0.5) w = 1.0 - w;
+      if (w > 0.002) {
+        vec3 local = applyLocal(col, uMaskTone[i], uMaskTone2[i], uMaskWB[i].xy, clarityDetail);
+        col = mix(col, local, clamp(w, 0.0, 1.0));
+      }
+    }
+  }
 
   // --- Post-crop vignette.
   vec2 vd = vUv - 0.5;

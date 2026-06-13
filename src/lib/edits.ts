@@ -1,4 +1,4 @@
-import type { CurvePoint, EditState } from '../types'
+import type { ColorGrade, CurvePoint, EditState, Mask, MaskAdjust, MaskType } from '../types'
 
 export const HSL_BANDS = [
   'Red',
@@ -31,6 +31,36 @@ export function defaultCurve(): CurvePoint[] {
   ]
 }
 
+export function defaultColorGradeRegion() {
+  return { hue: 0, sat: 0, lum: 0 }
+}
+
+export function defaultColorGrade(): ColorGrade {
+  return {
+    shadows: defaultColorGradeRegion(),
+    midtones: defaultColorGradeRegion(),
+    highlights: defaultColorGradeRegion(),
+    global: defaultColorGradeRegion(),
+    blending: 50,
+    balance: 0,
+  }
+}
+
+export function defaultMaskAdjust(): MaskAdjust {
+  return {
+    exposure: 0,
+    contrast: 0,
+    highlights: 0,
+    shadows: 0,
+    whites: 0,
+    blacks: 0,
+    temp: 0,
+    tint: 0,
+    saturation: 0,
+    clarity: 0,
+  }
+}
+
 export function defaultEdits(): EditState {
   return {
     temp: 0,
@@ -42,6 +72,7 @@ export function defaultEdits(): EditState {
     whites: 0,
     blacks: 0,
     clarity: 0,
+    dehaze: 0,
     vibrance: 0,
     saturation: 0,
     curve: defaultCurve(),
@@ -50,11 +81,30 @@ export function defaultEdits(): EditState {
       sat: [0, 0, 0, 0, 0, 0, 0, 0],
       lum: [0, 0, 0, 0, 0, 0, 0, 0],
     },
+    colorGrade: defaultColorGrade(),
     sharpen: 0,
+    lumNR: 0,
+    colorNR: 0,
     vignette: 0,
     grain: 0,
     crop: null,
+    masks: [],
   }
+}
+
+export function cloneColorGrade(c: ColorGrade): ColorGrade {
+  return {
+    shadows: { ...c.shadows },
+    midtones: { ...c.midtones },
+    highlights: { ...c.highlights },
+    global: { ...c.global },
+    blending: c.blending,
+    balance: c.balance,
+  }
+}
+
+export function cloneMask(m: Mask): Mask {
+  return { ...m, adjust: { ...m.adjust } }
 }
 
 export function cloneEdits(e: EditState): EditState {
@@ -62,8 +112,34 @@ export function cloneEdits(e: EditState): EditState {
     ...e,
     curve: e.curve.map((p) => ({ ...p })),
     hsl: { hue: [...e.hsl.hue], sat: [...e.hsl.sat], lum: [...e.hsl.lum] },
+    colorGrade: cloneColorGrade(e.colorGrade),
     crop: e.crop ? { ...e.crop } : null,
+    masks: e.masks.map(cloneMask),
   }
+}
+
+let maskCounter = 0
+
+/** Create a new mask centered on the frame with neutral adjustments. */
+export function createMask(type: MaskType): Mask {
+  maskCounter++
+  const base = {
+    id: `mask-${Date.now().toString(36)}-${maskCounter}`,
+    type,
+    name: `${type === 'radial' ? 'Radial' : 'Linear'} ${maskCounter}`,
+    invert: false,
+    cx: 0.5,
+    cy: 0.5,
+    rx: 0.3,
+    ry: 0.3,
+    feather: 0.5,
+    x1: 0.5,
+    y1: 0.25,
+    x2: 0.5,
+    y2: 0.75,
+    adjust: defaultMaskAdjust(),
+  }
+  return base
 }
 
 /** True when every develop setting matches defaults (crop is not considered an edit here). */
@@ -79,9 +155,12 @@ export function isDefaultEdits(e: EditState): boolean {
     'whites',
     'blacks',
     'clarity',
+    'dehaze',
     'vibrance',
     'saturation',
     'sharpen',
+    'lumNR',
+    'colorNR',
     'vignette',
     'grain',
   ]
@@ -89,7 +168,17 @@ export function isDefaultEdits(e: EditState): boolean {
   if (e.curve.length !== 2 || e.curve[0].x !== 0 || e.curve[0].y !== 0) return false
   if (e.curve[1].x !== 1 || e.curve[1].y !== 1) return false
   const bands = [...e.hsl.hue, ...e.hsl.sat, ...e.hsl.lum]
-  return bands.every((v) => v === 0)
+  if (!bands.every((v) => v === 0)) return false
+  if (e.masks.length > 0) return false
+  return isDefaultColorGrade(e.colorGrade)
+}
+
+export function isDefaultColorGrade(c: ColorGrade): boolean {
+  const regionsNeutral = (['shadows', 'midtones', 'highlights', 'global'] as const).every((r) => {
+    const reg = c[r]
+    return reg.sat === 0 && reg.lum === 0
+  })
+  return regionsNeutral && c.balance === 0
 }
 
 export type NumericEditKey =
@@ -102,9 +191,12 @@ export type NumericEditKey =
   | 'whites'
   | 'blacks'
   | 'clarity'
+  | 'dehaze'
   | 'vibrance'
   | 'saturation'
   | 'sharpen'
+  | 'lumNR'
+  | 'colorNR'
   | 'vignette'
   | 'grain'
 
@@ -133,17 +225,34 @@ export const TONE_SLIDERS: SliderSpec[] = [
 
 export const PRESENCE_SLIDERS: SliderSpec[] = [
   { key: 'clarity', label: 'Clarity', min: -100, max: 100, step: 1 },
+  { key: 'dehaze', label: 'Dehaze', min: -100, max: 100, step: 1 },
   { key: 'vibrance', label: 'Vibrance', min: -100, max: 100, step: 1 },
   { key: 'saturation', label: 'Saturation', min: -100, max: 100, step: 1 },
 ]
 
 export const DETAIL_SLIDERS: SliderSpec[] = [
   { key: 'sharpen', label: 'Sharpening', min: 0, max: 150, step: 1 },
+  { key: 'lumNR', label: 'Noise Reduction', min: 0, max: 100, step: 1 },
+  { key: 'colorNR', label: 'Color NR', min: 0, max: 100, step: 1 },
 ]
 
 export const EFFECTS_SLIDERS: SliderSpec[] = [
   { key: 'vignette', label: 'Vignette', min: -100, max: 100, step: 1 },
   { key: 'grain', label: 'Grain', min: 0, max: 100, step: 1 },
+]
+
+/** Local-adjustment sliders shown for the selected mask. */
+export const MASK_SLIDERS: { key: keyof MaskAdjust; label: string; min: number; max: number; step: number; decimals?: number }[] = [
+  { key: 'exposure', label: 'Exposure', min: -5, max: 5, step: 0.05, decimals: 2 },
+  { key: 'contrast', label: 'Contrast', min: -100, max: 100, step: 1 },
+  { key: 'highlights', label: 'Highlights', min: -100, max: 100, step: 1 },
+  { key: 'shadows', label: 'Shadows', min: -100, max: 100, step: 1 },
+  { key: 'whites', label: 'Whites', min: -100, max: 100, step: 1 },
+  { key: 'blacks', label: 'Blacks', min: -100, max: 100, step: 1 },
+  { key: 'temp', label: 'Temp', min: -100, max: 100, step: 1 },
+  { key: 'tint', label: 'Tint', min: -100, max: 100, step: 1 },
+  { key: 'saturation', label: 'Saturation', min: -100, max: 100, step: 1 },
+  { key: 'clarity', label: 'Clarity', min: -100, max: 100, step: 1 },
 ]
 
 export interface Preset {
@@ -235,6 +344,8 @@ export function applyPreset(current: EditState, preset: Preset): EditState {
       lum: [...preset.settings.hsl.lum],
     }
   }
+  if (preset.settings.colorGrade) next.colorGrade = cloneColorGrade(preset.settings.colorGrade)
+  if (preset.settings.masks) next.masks = preset.settings.masks.map(cloneMask)
   return next
 }
 

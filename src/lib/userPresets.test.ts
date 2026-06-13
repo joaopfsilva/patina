@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultEdits } from './edits'
+import { createMask, defaultEdits } from './edits'
 import {
   ALL_GROUP_IDS,
   loadUserPresets,
@@ -122,6 +122,29 @@ describe('preset file export/import', () => {
   })
 })
 
+describe('color grading in presets', () => {
+  it('captures color grading via the colorgrade group and excludes masks', () => {
+    const edits = defaultEdits()
+    edits.colorGrade.highlights.hue = 45
+    edits.colorGrade.highlights.sat = 30
+    edits.masks = [createMask('radial')]
+    const settings = settingsFromEdits(edits, ALL_GROUP_IDS)
+    expect(settings.colorGrade?.highlights.hue).toBe(45)
+    expect('masks' in settings).toBe(false)
+  })
+
+  it('round-trips color grading through the file format', () => {
+    const edits = defaultEdits()
+    edits.colorGrade.shadows.hue = 220
+    edits.colorGrade.shadows.sat = 25
+    edits.colorGrade.balance = -20
+    const preset = { id: 'x', name: 'Teal Shadows', settings: settingsFromEdits(edits, ['colorgrade']) }
+    const imported = parsePresetFile(serializePresets([preset]))
+    expect(imported[0].settings.colorGrade?.shadows.hue).toBe(220)
+    expect(imported[0].settings.colorGrade?.balance).toBe(-20)
+  })
+})
+
 describe('sanitizeSettings', () => {
   it('clamps numbers to slider ranges and drops unknown keys', () => {
     const s = sanitizeSettings({ exposure: 99, contrast: -500, evil: 'x', crop: { x: 0 } })!
@@ -129,6 +152,25 @@ describe('sanitizeSettings', () => {
     expect(s.contrast).toBe(-100)
     expect('evil' in s).toBe(false)
     expect('crop' in s).toBe(false)
+  })
+
+  it('handles the new dehaze and noise-reduction sliders', () => {
+    const s = sanitizeSettings({ dehaze: 50, lumNR: 999, colorNR: -10 })!
+    expect(s.dehaze).toBe(50)
+    expect(s.lumNR).toBe(100)
+    expect(s.colorNR).toBe(0)
+  })
+
+  it('clamps color grading regions and drops a neutral grade', () => {
+    const s = sanitizeSettings({
+      colorGrade: { shadows: { hue: 999, sat: 500, lum: -500 }, balance: 300 },
+    })!
+    expect(s.colorGrade?.shadows.hue).toBe(360)
+    expect(s.colorGrade?.shadows.sat).toBe(100)
+    expect(s.colorGrade?.shadows.lum).toBe(-100)
+    expect(s.colorGrade?.balance).toBe(100)
+    // A grade with only neutral regions contributes nothing.
+    expect(sanitizeSettings({ colorGrade: { midtones: { hue: 120, sat: 0, lum: 0 } } })).toBeNull()
   })
 
   it('validates curve shape and clamps points', () => {

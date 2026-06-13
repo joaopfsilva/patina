@@ -1,4 +1,11 @@
-import type { CurvePoint, EditState, HslAdjust, UserPreset } from '../types'
+import type {
+  ColorGrade,
+  ColorGradeRegion,
+  CurvePoint,
+  EditState,
+  HslAdjust,
+  UserPreset,
+} from '../types'
 import {
   DETAIL_SLIDERS,
   EFFECTS_SLIDERS,
@@ -7,6 +14,8 @@ import {
   WB_SLIDERS,
   clamp,
   cloneEdits,
+  defaultColorGrade,
+  isDefaultColorGrade,
   type SliderSpec,
 } from './edits'
 
@@ -21,6 +30,7 @@ export const PRESET_GROUPS: PresetGroup[] = [
   { id: 'presence', label: 'Presence' },
   { id: 'curve', label: 'Tone Curve' },
   { id: 'hsl', label: 'HSL / Color' },
+  { id: 'colorgrade', label: 'Color Grading' },
   { id: 'detail', label: 'Detail' },
   { id: 'effects', label: 'Effects' },
 ]
@@ -28,10 +38,11 @@ export const PRESET_GROUPS: PresetGroup[] = [
 const GROUP_KEYS: Record<string, (keyof EditState)[]> = {
   wb: ['temp', 'tint'],
   tone: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'],
-  presence: ['clarity', 'vibrance', 'saturation'],
+  presence: ['clarity', 'dehaze', 'vibrance', 'saturation'],
   curve: ['curve'],
   hsl: ['hsl'],
-  detail: ['sharpen'],
+  colorgrade: ['colorGrade'],
+  detail: ['sharpen', 'lumNR', 'colorNR'],
   effects: ['vignette', 'grain'],
 }
 
@@ -191,7 +202,33 @@ export function sanitizeSettings(raw: unknown): Partial<EditState> | null {
   const hsl = sanitizeHsl(input.hsl)
   if (hsl) out.hsl = hsl
 
+  const colorGrade = sanitizeColorGrade(input.colorGrade)
+  if (colorGrade) out.colorGrade = colorGrade
+
   return Object.keys(out).length > 0 ? out : null
+}
+
+function sanitizeColorGrade(raw: unknown): ColorGrade | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const region = (v: unknown): ColorGradeRegion => {
+    const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    const num = (x: unknown, min: number, max: number) =>
+      typeof x === 'number' && Number.isFinite(x) ? clamp(x, min, max) : 0
+    return { hue: num(r.hue, 0, 360), sat: num(r.sat, 0, 100), lum: num(r.lum, -100, 100) }
+  }
+  const cg = defaultColorGrade()
+  cg.shadows = region(o.shadows)
+  cg.midtones = region(o.midtones)
+  cg.highlights = region(o.highlights)
+  cg.global = region(o.global)
+  if (typeof o.blending === 'number' && Number.isFinite(o.blending)) {
+    cg.blending = clamp(o.blending, 0, 100)
+  }
+  if (typeof o.balance === 'number' && Number.isFinite(o.balance)) {
+    cg.balance = clamp(o.balance, -100, 100)
+  }
+  return isDefaultColorGrade(cg) ? null : cg
 }
 
 function sanitizeCurve(raw: unknown): CurvePoint[] | null {

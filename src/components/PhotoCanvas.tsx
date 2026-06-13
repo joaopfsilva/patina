@@ -1,13 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CropRect, Photo } from '../types'
+import type { CropRect, Mask, Photo } from '../types'
 import { rendererFor } from '../lib/gl/renderer'
 import { getBitmap } from '../lib/imageStore'
 import { CropOverlay } from './CropOverlay'
+import { MaskOverlay } from './MaskOverlay'
 
 interface PhotoCanvasProps {
   photo: Photo
   showBefore: boolean
   cropMode: boolean
+  mask: Mask | null
+  showMaskTint: boolean
+  onMaskChange: (mask: Mask) => void
+  onMaskCommit: () => void
   onApplyCrop: (crop: CropRect | null) => void
   onCancelCrop: () => void
 }
@@ -18,6 +23,10 @@ export function PhotoCanvas({
   photo,
   showBefore,
   cropMode,
+  mask,
+  showMaskTint,
+  onMaskChange,
+  onMaskCommit,
   onApplyCrop,
   onCancelCrop,
 }: PhotoCanvasProps) {
@@ -88,6 +97,16 @@ export function PhotoCanvas({
             initialCrop={photo.edits.crop}
             onApply={onApplyCrop}
             onCancel={onCancelCrop}
+          />
+        )}
+        {!cropMode && !showBefore && mask && stage.w > 0 && (
+          <MaskOverlay
+            dispW={stage.w}
+            dispH={stage.h}
+            mask={mask}
+            showTint={showMaskTint}
+            onChange={onMaskChange}
+            onCommit={onMaskCommit}
           />
         )}
       </div>
