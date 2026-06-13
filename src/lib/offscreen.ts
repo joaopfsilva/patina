@@ -65,6 +65,31 @@ export function exportJpeg(photo: Photo, edits: EditState): Promise<Blob | null>
   return new Promise((resolve) => r.canvas.toBlob(resolve, 'image/jpeg', 0.92))
 }
 
+/**
+ * Export using an explicitly supplied full-resolution bitmap rather than the
+ * cached (proxy) one — used for native RAW photos, whose edit bitmap is a
+ * downscaled proxy and whose full-res pixels are re-decoded only at export.
+ */
+export function exportJpegFromBitmap(
+  full: ImageBitmap,
+  edits: EditState,
+): Promise<Blob | null> {
+  const r = getRenderer()
+  const key = '__export_full__'
+  r.dropImage(key)
+  r.setImage(key, full)
+  const crop = edits.crop ?? { x: 0, y: 0, w: 1, h: 1 }
+  r.canvas.width = Math.max(1, Math.round(full.width * crop.w))
+  r.canvas.height = Math.max(1, Math.round(full.height * crop.h))
+  r.render(key, edits)
+  return new Promise((resolve) =>
+    r.canvas.toBlob((blob) => {
+      r.dropImage(key)
+      resolve(blob)
+    }, 'image/jpeg', 0.92),
+  )
+}
+
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

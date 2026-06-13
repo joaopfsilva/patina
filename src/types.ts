@@ -115,6 +115,17 @@ export interface UserPreset {
   settings: Partial<EditState>
 }
 
+/**
+ * For natively-decoded RAW files: the on-disk path and true resolution. The
+ * in-memory bitmap is a downscaled editing proxy; export re-decodes full-res
+ * from this path. Absent for web imports (which hold the full image directly).
+ */
+export interface PhotoSource {
+  path: string
+  fullWidth: number
+  fullHeight: number
+}
+
 export interface Photo {
   id: string
   name: string
@@ -125,6 +136,7 @@ export interface Photo {
   addedAt: number
   thumb: string
   meta?: CameraMeta
+  source?: PhotoSource
   edits: EditState
   history: HistorySnapshot[]
   historyIndex: number

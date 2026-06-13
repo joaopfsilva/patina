@@ -4,14 +4,26 @@ import { Filmstrip } from './components/Filmstrip'
 import { ImportProgressToast } from './components/ImportProgressToast'
 import { Library } from './components/Library'
 import { TopBar } from './components/TopBar'
-import { importFiles, loadSamplePhotos } from './lib/importer'
+import { buildProxyPhoto, importFiles, loadSamplePhotos } from './lib/importer'
 import type { ImportProgress } from './lib/importProgress'
-import { downloadBlob, exportJpeg } from './lib/offscreen'
+import type { Photo } from './types'
+import { downloadBlob, exportJpeg, exportJpegFromBitmap } from './lib/offscreen'
 import { saveUserPresets } from './lib/userPresets'
-import { isTauri, pickImportFiles, saveExport } from './platform'
+import {
+  basename,
+  decodeRawNative,
+  isRawPath,
+  isTauri,
+  pickImportPaths,
+  readNativeFileAsFile,
+  saveExport,
+} from './platform'
 import { AppProvider, filterPhotos, useApp } from './state/store'
 
 const IMPORT_ACCEPT = 'image/*,.raf,.dng,.nef,.nrw,.arw,.cr2,.cr3,.orf,.rw2,.pef,.srw,.x3f,.tif,.tiff'
+// Editing proxy long-edge for native RAW: keeps interaction fast and memory
+// bounded regardless of sensor size; export re-decodes full resolution.
+const PROXY_MAX_EDGE = 3840
 
 let samplesRequested = false
 
@@ -46,7 +58,14 @@ function Shell() {
 
   const handleExport = useCallback(async () => {
     if (!selected) return
-    const blob = await exportJpeg(selected, selected.edits)
+    // Native RAW photos edit a proxy, so re-decode the full resolution for export.
+    let blob: Blob | null
+    if (isTauri() && selected.source) {
+      const full = await decodeRawNative(selected.source.path, 0)
+      blob = await exportJpegFromBitmap(full.bitmap, selected.edits)
+    } else {
+      blob = await exportJpeg(selected, selected.edits)
+    }
     if (!blob) return
     const filename = `${selected.name.replace(/\.[^.]+$/, '')}_edited.jpg`
     // Native build: offer a real Save dialog. Web: trigger a download.
@@ -78,15 +97,62 @@ function Shell() {
     [dispatch],
   )
 
+  // Native import: RAW files are decoded natively into a fast editing proxy;
+  // everything else is read into a File and run through the shared pipeline.
+  const importNativePaths = useCallback(
+    async (paths: string[]) => {
+      setImportProgress({ done: 0, total: paths.length, currentName: null, stage: null })
+      const added: Photo[] = []
+      const failed: string[] = []
+      try {
+        for (let i = 0; i < paths.length; i++) {
+          const path = paths[i]
+          const name = basename(path)
+          setImportProgress({ done: i, total: paths.length, currentName: name, stage: 'decoding' })
+          try {
+            if (isRawPath(path)) {
+              const d = await decodeRawNative(path, PROXY_MAX_EDGE)
+              added.push(
+                buildProxyPhoto(name, d.bitmap, {
+                  path,
+                  fullWidth: d.fullWidth,
+                  fullHeight: d.fullHeight,
+                }),
+              )
+            } else {
+              const file = await readNativeFileAsFile(path)
+              const { photos, failed: fail } = await importFiles([file])
+              added.push(...photos)
+              failed.push(...fail)
+            }
+          } catch (err) {
+            console.warn(`Could not import ${path}`, err)
+            failed.push(name)
+          }
+        }
+        if (added.length > 0) {
+          dispatch({ type: 'addPhotos', photos: added, select: true })
+          dispatch({ type: 'setModule', module: 'library' })
+        }
+        if (failed.length > 0) {
+          dispatch({ type: 'notify', message: `Couldn't import: ${failed.join(', ')}`, kind: 'error' })
+        }
+      } finally {
+        setImportProgress(null)
+      }
+    },
+    [dispatch],
+  )
+
   // Native build opens the OS file picker; web falls back to the hidden <input>.
   const triggerImport = useCallback(async () => {
     if (isTauri()) {
-      const files = await pickImportFiles()
-      if (files) await handleImport(files)
+      const paths = await pickImportPaths()
+      if (paths) await importNativePaths(paths)
     } else {
       fileInputRef.current?.click()
     }
-  }, [handleImport])
+  }, [importNativePaths])
 
   // Global keyboard shortcuts, Lightroom-style.
   useEffect(() => {

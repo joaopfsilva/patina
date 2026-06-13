@@ -42,12 +42,24 @@ code lives behind a thin seam in [src/platform/](src/platform/) — file open/sa
 `isTauri()`. Tauri packages are imported lazily inside those guards, so the web
 bundle never loads them.
 
-**Roadmap for heavy images (100 MP / 100 MB+):** the native app is where this
-scales. Planned, in order: native libraw decode (seconds, not the ~18 s WASM
-takes), proxy-based editing so interactivity is independent of image size, and
-full-resolution export rendered in tiles through the existing WebGL pipeline
-(so there's still one render path). The shared `src/platform` seam is where
-those native implementations plug in.
+**Heavy images on native (100 MP / 100 MB+).** The native app decodes RAW with
+libraw (vendored + statically compiled in Rust — no system dependency, handles
+*compressed* Fujifilm X-Trans and the rest). On import it uses libraw's
+half-size mode to produce a screen-sized **editing proxy** so opening a file and
+starting to edit is fast and memory stays bounded regardless of sensor size; on
+export it re-decodes the **full resolution** through the same WebGL pipeline.
+
+Measured on a 24 MP Fuji X-T2 compressed RAF (Apple Silicon):
+
+| path | native (libraw) | previous (WASM) |
+|------|-----------------|-----------------|
+| open to edit (proxy) | **~1.3 s** | ~18 s |
+| full-resolution export | ~14 s (full X-Trans demosaic) | n/a |
+
+Still to do: tiled export for images larger than the ~16k-per-side GPU texture
+limit, native EXIF (ISO/shutter/aperture) for the metadata panel, and caching
+the full decode so re-export is instant. The `decode_raw` Tauri command and the
+`src/platform` seam are where these plug in.
 
 ## Features
 

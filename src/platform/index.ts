@@ -39,27 +39,11 @@ export function platformName(): 'web' | 'native' {
   return isTauri() ? 'native' : 'web'
 }
 
-/**
- * Open the native file picker and read the chosen images into `File` objects so
- * they flow through the same import pipeline as the browser. Returns null on the
- * web (the caller falls back to an <input type=file>) or when the user cancels.
- */
-export async function pickImportFiles(): Promise<File[] | null> {
-  if (!isTauri()) return null
-  const { open } = await import('@tauri-apps/plugin-dialog')
+/** Read a file from disk into a `File` so it flows through the web pipeline (Tauri only). */
+export async function readNativeFileAsFile(path: string): Promise<File> {
   const { readFile } = await import('@tauri-apps/plugin-fs')
-  const selected = await open({
-    multiple: true,
-    filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }],
-  })
-  if (!selected) return null
-  const paths = Array.isArray(selected) ? selected : [selected]
-  const files: File[] = []
-  for (const path of paths) {
-    const bytes = await readFile(path)
-    files.push(new File([bytes], basename(path)))
-  }
-  return files
+  const bytes = await readFile(path)
+  return new File([bytes], basename(path))
 }
 
 /**
@@ -79,7 +63,57 @@ export async function saveExport(blob: Blob, suggestedName: string): Promise<boo
   return true
 }
 
-function basename(path: string): string {
+export interface NativeDecoded {
+  bitmap: ImageBitmap
+  /** True decoded resolution (a proxy bitmap still reports the full size here). */
+  fullWidth: number
+  fullHeight: number
+  width: number
+  height: number
+}
+
+/**
+ * Decode a RAW file with the native Rust decoder (Tauri only). `maxEdge = 0`
+ * decodes full resolution; a positive value returns a downscaled editing proxy.
+ */
+export async function decodeRawNative(path: string, maxEdge: number): Promise<NativeDecoded> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  const res = await invoke<{
+    full_width: number
+    full_height: number
+    width: number
+    height: number
+    jpeg_base64: string
+  }>('decode_raw', { path, maxEdge })
+  const blob = await (await fetch(`data:image/jpeg;base64,${res.jpeg_base64}`)).blob()
+  const bitmap = await createImageBitmap(blob)
+  return {
+    bitmap,
+    fullWidth: res.full_width,
+    fullHeight: res.full_height,
+    width: res.width,
+    height: res.height,
+  }
+}
+
+/** Open the native picker and return the raw file paths (Tauri only). */
+export async function pickImportPaths(): Promise<string[] | null> {
+  if (!isTauri()) return null
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const selected = await open({
+    multiple: true,
+    filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }],
+  })
+  if (!selected) return null
+  return Array.isArray(selected) ? selected : [selected]
+}
+
+export function basename(path: string): string {
   const parts = path.split(/[\\/]/)
   return parts[parts.length - 1] || 'image'
+}
+
+export function isRawPath(path: string): boolean {
+  const ext = path.toLowerCase().split('.').pop() ?? ''
+  return ['raf', 'dng', 'nef', 'nrw', 'arw', 'cr2', 'cr3', 'orf', 'rw2', 'pef', 'srw', 'x3f'].includes(ext)
 }

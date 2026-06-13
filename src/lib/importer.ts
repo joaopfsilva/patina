@@ -1,4 +1,4 @@
-import type { CameraMeta, Photo } from '../types'
+import type { CameraMeta, Photo, PhotoSource } from '../types'
 import { defaultEdits, cloneEdits } from './edits'
 import { putBitmap } from './imageStore'
 import type { ImportProgress, ImportStage } from './importProgress'
@@ -42,6 +42,26 @@ function makePhoto(
     history: [{ label: 'Import', edits: cloneEdits(edits) }],
     historyIndex: 0,
   }
+}
+
+/**
+ * Build a Photo from a natively-decoded RAW. The in-memory bitmap is a
+ * downscaled editing proxy; `source` records the on-disk path and true size so
+ * export can re-decode at full resolution. `width`/`height` report the true
+ * size (display and metadata are correct; the proxy is just lighter to edit).
+ */
+export function buildProxyPhoto(
+  name: string,
+  proxy: ImageBitmap,
+  source: PhotoSource,
+  meta?: CameraMeta,
+): Photo {
+  const photo = makePhoto(name, name.replace(/\.[^.]+$/, ''), proxy, makeThumb(proxy), meta)
+  photo.width = source.fullWidth
+  photo.height = source.fullHeight
+  photo.source = source
+  putBitmap(photo.id, proxy)
+  return photo
 }
 
 export async function loadSamplePhotos(): Promise<Photo[]> {
