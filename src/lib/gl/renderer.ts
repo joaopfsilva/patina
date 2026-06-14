@@ -3,6 +3,7 @@ import { defaultEdits, isDefaultColorGrade } from '../edits'
 import { buildCurveLut, isIdentityCurve } from '../curve'
 import { HSL_BAND_HUES } from '../edits'
 import { halfToFloat } from '../color'
+import type { SourceImage } from '../imageStore'
 import { FRAGMENT_SHADER, MAX_MASKS, VERTEX_SHADER } from './shaders'
 import { DISPLAY_FRAGMENT_SHADER, DISPLAY_VERTEX_SHADER } from './displayShader'
 
@@ -27,6 +28,8 @@ interface TexEntry {
   tex: WebGLTexture
   width: number
   height: number
+  /** True when the texture holds linear data (native f16) — shader skips sRGB→linear. */
+  linear: boolean
   lastUsed: number
 }
 
@@ -188,7 +191,7 @@ export class GLRenderer {
   }
 
   /** Upload (or fetch cached) texture for an image, keyed by photo id. */
-  setImage(key: string, source: ImageBitmap | HTMLCanvasElement): TexEntry {
+  setImage(key: string, source: SourceImage): TexEntry {
     const cached = this.textures.get(key)
     if (cached) {
       cached.lastUsed = ++this.tick
@@ -202,13 +205,22 @@ export class GLRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    // 8-bit sRGB source; the develop shader linearizes it explicitly (Phase 2 adds
-    // a native f16-linear upload path alongside this one).
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    if (source.kind === 'f16') {
+      // Native RAW: 16-bit linear, uploaded losslessly as RGBA16F / HALF_FLOAT.
+      // (Linear filtering of half-float textures is core in WebGL2.)
+      gl.texImage2D(
+        gl.TEXTURE_2D, 0, gl.RGBA16F, source.width, source.height, 0,
+        gl.RGBA, gl.HALF_FLOAT, source.data,
+      )
+    } else {
+      // 8-bit sRGB (web imports/samples); the develop shader linearizes it.
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source.bitmap)
+    }
     const entry: TexEntry = {
       tex,
       width: source.width,
       height: source.height,
+      linear: source.kind === 'f16',
       lastUsed: ++this.tick,
     }
     this.textures.set(key, entry)
@@ -266,6 +278,9 @@ export class GLRenderer {
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, entry.tex)
     gl.uniform1i(this.loc('uImage'), 0)
+    // Native f16 sources are already linear; tell the shader to skip sRGB→linear
+    // on sample (it re-derives the perceptual carrier instead).
+    gl.uniform1f(this.loc('uInputLinear'), entry.linear ? 1 : 0)
 
     const useCurve = !isIdentityCurve(e.curve)
     gl.activeTexture(gl.TEXTURE1)

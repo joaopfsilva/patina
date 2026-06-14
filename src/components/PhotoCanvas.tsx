@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CropRect, Mask, Photo } from '../types'
 import { rendererFor } from '../lib/gl/renderer'
-import { getBitmap } from '../lib/imageStore'
+import { getImage } from '../lib/imageStore'
 import { CropOverlay } from './CropOverlay'
 import { MaskOverlay } from './MaskOverlay'
 
@@ -72,9 +72,9 @@ export function PhotoCanvas({
       if (canvas.height !== ph) canvas.height = ph
 
       if (!renderer.hasImage(photo.id)) {
-        const bmp = getBitmap(photo.id)
-        if (!bmp) return
-        renderer.setImage(photo.id, bmp)
+        const img = getImage(photo.id)
+        if (!img) return
+        renderer.setImage(photo.id, img)
       }
       renderer.render(photo.id, photo.edits, {
         before: showBefore,

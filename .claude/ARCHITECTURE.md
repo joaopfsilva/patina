@@ -20,7 +20,7 @@ native decode + lossless transport, pro export, tiling) are in
 | Image processing | **WebGL2** two-pass pipeline: develop shader → `RGBA16F` float FBO (linear light), then a display shader tone-maps to the 8-bit canvas |
 | Web RAW/TIFF decode | `libraw-wasm` (RAW, in a Web Worker), `utif2` (TIFF) |
 | Native shell | **Tauri 2** (Rust) — `src-tauri/` |
-| Native RAW decode | `libraw-rs-sys` (vendors + statically compiles libraw 0.20.1) |
+| Native RAW decode | `libraw-rs-sys` (vendors + statically compiles libraw 0.20.1); **16-bit linear** output → `half` crate f16 transport |
 | Native image encode | `image` crate (JPEG; TIFF planned) |
 | State | single `useReducer` store (`src/state/store.tsx`) |
 | Persistence | user presets in `localStorage`; catalog is in-memory only |
@@ -46,9 +46,12 @@ are **lazy-imported** inside those guards so the web bundle never loads them.
 - **History** — each commit pushes an immutable `cloneEdits()` snapshot;
   undo/redo moves `historyIndex`. `setEdits` updates live (no history); `commit`
   records a snapshot.
-- Full-resolution decoded bitmaps live **outside React** in
-  `src/lib/imageStore.ts` (a `Map<id, ImageBitmap>`) — large mutable GPU-bound
-  resources, not serializable state.
+- Full-resolution decoded sources live **outside React** in
+  `src/lib/imageStore.ts` (a `Map<id, SourceImage>`) — large mutable GPU-bound
+  resources, not serializable state. A `SourceImage` is a tagged union: a
+  `BitmapSource` (8-bit sRGB `ImageBitmap`, web imports/samples) or an
+  `F16Source` (16-bit **linear** half-float `Uint16Array`, native RAW). The
+  renderer branches on `kind` for the texture upload format.
 
 ---
 
@@ -61,23 +64,28 @@ are **lazy-imported** inside those guards so the web bundle never loads them.
    - **TIFF** → `utif2` decodes → RGBA → `ImageBitmap` (largest page).
    - **RAW (.raf/.dng/…)** → `libraw-wasm` in its Worker → **8-bit sRGB**,
      camera WB → `ImageBitmap`.
-3. The `ImageBitmap` is stored (`putBitmap`) and a `Photo` is built with
-   `defaultEdits()` and a 320 px JPEG thumbnail (`makeThumb`).
+3. The `ImageBitmap` is wrapped in a `BitmapSource`, stored (`putImage`), and a
+   `Photo` is built with `defaultEdits()` and a 320 px JPEG thumbnail (`makeThumb`).
 
-### Native (`src/App.tsx` `importNativePaths` → Rust `decode_raw`)
+### Native (`src/App.tsx` `importNativePaths` → Rust `decode_raw_f16`)
 1. `pickImportPaths()` opens the OS dialog → file paths.
 2. Per path:
-   - **RAW** → `decodeRawNative(path, 3840)` invokes the Rust `decode_raw`
-     command with `max_edge = 3840`. libraw decodes in **half-size mode** (fast,
-     skips the full demosaic), downscales to a ≤3840 px **editing proxy**, JPEG-
-     encodes (q92), returns **base64**. The frontend turns it into an
-     `ImageBitmap`. `buildProxyPhoto` sets `width/height` = true full size and
-     records `source = { path, fullWidth, fullHeight }`; the stored bitmap is
-     the proxy.
+   - **RAW** → `decodeRawNative(path, 3840)` invokes the Rust `decode_raw_f16`
+     command. libraw decodes in **half-size mode** (fast) at **`output_bps = 16`,
+     linear gamma** (`gamm = [1,1]`), sRGB primaries, camera WB — i.e. **16-bit
+     scene-linear** RGB. Rust resizes to a ≤3840 px proxy, converts to **f16
+     RGBA**, and writes a raw buffer to a **temp file** (`$TMPDIR/lr_*.f16rgba`),
+     returning `{ width, height, fullWidth, fullHeight, temp_path }`. The frontend
+     reads that file into a `Uint16Array` (host-endian = LE), deletes it, and
+     wraps it as an `F16Source`. **No 8-bit/JPEG step** sits between libraw and the
+     GPU — the transport is lossless 16-bit. `buildProxyPhoto` sets `width/height`
+     = true full size, records `source`, and GPU-renders the thumbnail (an f16
+     buffer has no `ImageBitmap` for a CPU `drawImage`).
    - **non-RAW** → `readNativeFileAsFile(path)` → reuse the web pipeline.
 
-Net: native opens a 24 MP Fuji RAF in **~1.3 s** vs ~18 s for WASM, and the
-proxy keeps editing memory bounded regardless of sensor size.
+Net: native opens a 24 MP Fuji RAF proxy in **~1 s**, the proxy keeps editing
+memory bounded (~80 MB f16) regardless of sensor size, and the preview now shows
+**real 16-bit highlight/shadow latitude** instead of an 8-bit approximation.
 
 ---
 
@@ -86,9 +94,13 @@ proxy keeps editing memory bounded regardless of sensor size.
 `GLRenderer` (`renderer.ts`) owns one **WebGL2** context per canvas (cached by
 `rendererFor(canvas)` — a canvas yields only one context, and React StrictMode
 remounts). WebGL2 is **required**: the constructor throws a clear error if it or
-the `EXT_color_buffer_float` (float render target) extension is missing. The
-source is still uploaded as an **8-bit `RGBA`/`UNSIGNED_BYTE` texture** (16-bit
-native input arrives in Phase 2) and the shader linearizes it explicitly.
+the `EXT_color_buffer_float` (float render target) extension is missing.
+`setImage` branches on the `SourceImage` kind: web `BitmapSource` →
+`RGBA8`/`UNSIGNED_BYTE` (linearized in-shader); native `F16Source` →
+`RGBA16F`/`HALF_FLOAT` (already linear). A `uInputLinear` uniform tells the
+shader which: `sampleImg` re-encodes linear input to the perceptual carrier the
+NR/detail/artistic stages share, and the WB block re-linearizes it losslessly —
+so both source kinds run one pipeline and **source headroom (> 1.0) survives**.
 
 **Two passes, one shader chain (GLSL ES 3.00):**
 1. **Develop pass** (`shaders.ts`) runs the full stage chain into an offscreen
@@ -170,19 +182,20 @@ stays an 8-bit display histogram for now.
 3. Render the edits, `canvas.toBlob('image/jpeg', 0.92)`.
 4. `downloadBlob` triggers a browser download.
 
-### Native RAW (`handleExport` in `App.tsx` → `exportJpegFromBitmap`)
+### Native RAW (`handleExport` in `App.tsx` → `exportFromSource`)
 1. `decodeRawNative(path, 0)` re-decodes the **full resolution** (full demosaic)
-   → `ImageBitmap`.
-2. `exportJpegFromBitmap(bitmap, edits)` uploads it under a temp key, renders at
-   cropped full size, `toBlob('image/jpeg', 0.92)`.
+   to **16-bit linear f16** via the same temp-file transport as import.
+2. `exportFromSource(source, edits)` uploads the f16 source under a temp key,
+   renders at cropped full size, `toBlob('image/jpeg', 0.92)`.
 3. `saveExport(blob, name)` writes via the native **Save** dialog (else
    `downloadBlob`).
 
 ### Encoding notes (current)
-- Output is **JPEG quality 0.92**, **8-bit**, sRGB. No TIFF / 16-bit yet.
-- ⚠️ **Native export double-encodes JPEG**: libraw output → JPEG (q92, for IPC
-  transport) → decoded to a bitmap → WebGL render → JPEG (q92) again. Transport
-  must become lossless in the 16-bit rewrite.
+- Output is **JPEG quality 0.92**, **8-bit**, sRGB. (Phase 3 adds 16-bit TIFF +
+  a quality/format dialog.)
+- ✅ **Native export no longer double-encodes JPEG.** The libraw → GPU transport
+  is now lossless 16-bit f16 (Phase 2); only the final JPEG encode is lossy, and
+  only because JPEG is. A 16-bit TIFF export (Phase 3) will be lossless end-to-end.
 
 ---
 
@@ -204,7 +217,7 @@ src/
   App.tsx                # shell, keyboard, import/export orchestration
   state/store.tsx        # single reducer (photos, selection, history, presets)
   types.ts               # EditState, Photo, Mask, ColorGrade, PhotoSource
-  platform/index.ts      # isTauri() seam: native dialogs + decode_raw
+  platform/index.ts      # isTauri() seam: native dialogs + decode_raw_f16 (f16 transport)
   lib/
     gl/renderer.ts       # WebGL2 two-pass renderer (develop FBO + display), uniforms, texture cache
     gl/shaders.ts        # the develop fragment shader (linear-light, GLSL ES 3.00)
@@ -212,15 +225,15 @@ src/
     color.ts             # sRGB EOTF/OETF (TS + injected GLSL), half-float decode
     curve.ts             # monotone-cubic tone curve → 256-entry LUT
     histogram.ts         # RGB histogram from readback pixels
-    imageStore.ts        # id → full-res ImageBitmap (outside React)
+    imageStore.ts        # id → SourceImage (8-bit bitmap | 16-bit f16), outside React
     offscreen.ts         # shared offscreen renderer: histogram/thumb/export
     importer.ts          # File/proxy → Photo
     raw/decode.ts        # web decode routing (native/utif2/libraw-wasm)
     userPresets.ts       # presets, .lrwpreset format, sanitizer
   components/            # Develop, Library, PhotoCanvas, overlays, panels
 src-tauri/
-  src/lib.rs             # Tauri builder + decode_raw command
-  src/raw.rs             # libraw FFI: proxy (half-size) + full decode
+  src/lib.rs             # Tauri builder + decode_raw (jpeg) / decode_raw_f16 (16-bit) commands
+  src/raw.rs             # libraw FFI: 8-bit jpeg proxy + 16-bit linear f16 decode
 deploy/                  # web (VPS) Dockerfile / nginx / Caddy
 .claude/                 # JOURNAL, ARCHITECTURE, plans, v2
 ```
@@ -228,10 +241,11 @@ deploy/                  # web (VPS) Dockerfile / nginx / Caddy
 ---
 
 ## 8. Current limitations (the rewrite targets these)
-- Pipeline math is now **16-bit float, linear-light** (Phase 1), but the **input
-  is still 8-bit sRGB** until Phase 2 (16-bit native decode + lossless f16
-  transport) — so the latitude is real in the math yet capped by the 8-bit source.
-- Native export **double-JPEGs**; no **TIFF / 16-bit** output.
+- **Native** RAW is now **16-bit linear** end-to-end (Phase 2: decode → f16
+  transport → `RGBA16F` → float pipeline), with real highlight/shadow latitude.
+  **Web** imports are still **8-bit sRGB** (browser/`libraw-wasm` decode) — the
+  math is 16-bit float but the web source caps the available latitude.
+- No **TIFF / 16-bit** *output* yet (export is still 8-bit JPEG q92); Phase 3.
 - No **tiling** → export bounded by the 16384 px GPU texture limit.
 - No camera **color profiles / film-sim LUTs** yet (neutral libraw color only).
 - Catalog is **in-memory** (re-import after reload; presets persist).

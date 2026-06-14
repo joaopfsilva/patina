@@ -35,6 +35,7 @@ uniform sampler2D uImage;
 uniform sampler2D uCurve;
 uniform vec2 uTexel;       // texel size of the source image
 uniform vec4 uCrop;        // x, y, w, h in normalized image space (top-left origin)
+uniform float uInputLinear; // 1.0 when uImage holds linear data (native 16-bit f16)
 
 uniform float uTemp;       // -1..1
 uniform float uTint;       // -1..1
@@ -89,7 +90,12 @@ const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 ${GLSL_SRGB}
 
 vec3 sampleImg(vec2 uv) {
-  return texture(uImage, uCrop.xy + uv * uCrop.zw).rgb;
+  vec3 t = texture(uImage, uCrop.xy + uv * uCrop.zw).rgb;
+  // 8-bit web sources are sRGB-encoded (use as-is). Native f16 is already linear;
+  // re-encode to the perceptual carrier the NR/detail/artistic stages expect — the
+  // WB block's srgbToLinear() then recovers the exact linear value (lossless), so
+  // both source kinds share one pipeline and headroom (> 1.0) survives.
+  return uInputLinear > 0.5 ? linearToSrgb(t) : t;
 }
 
 vec3 rgb2hsv(vec3 c) {

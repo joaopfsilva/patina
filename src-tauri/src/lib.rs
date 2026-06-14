@@ -9,7 +9,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![decode_raw])
+        .invoke_handler(tauri::generate_handler![decode_raw, decode_raw_f16])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -40,5 +40,36 @@ async fn decode_raw(path: String, max_edge: u32) -> Result<DecodedRawResponse, S
         width: decoded.width,
         height: decoded.height,
         jpeg_base64: base64::engine::general_purpose::STANDARD.encode(&decoded.jpeg),
+    })
+}
+
+#[derive(serde::Serialize)]
+struct DecodedF16Response {
+    full_width: u32,
+    full_height: u32,
+    width: u32,
+    height: u32,
+    /// Path to the raw f16-RGBA temp file; the frontend reads it into an
+    /// `RGBA16F` texture, then deletes it. Lossless 16-bit transport.
+    temp_path: String,
+}
+
+/// Decode a RAW file to 16-bit linear and hand back a temp-file path holding the
+/// raw f16 RGBA buffer. `max_edge = 0` = full resolution; positive = editing proxy.
+#[tauri::command]
+async fn decode_raw_f16(path: String, max_edge: u32) -> Result<DecodedF16Response, String> {
+    let decoded = tauri::async_runtime::spawn_blocking(move || {
+        let kind = if max_edge > 0 { "proxy" } else { "full" };
+        raw::decode_raw_to_f16(&path, max_edge, kind)
+    })
+    .await
+    .map_err(|e| format!("decode task failed: {e}"))??;
+
+    Ok(DecodedF16Response {
+        full_width: decoded.full_width,
+        full_height: decoded.full_height,
+        width: decoded.width,
+        height: decoded.height,
+        temp_path: decoded.path.to_string_lossy().into_owned(),
     })
 }

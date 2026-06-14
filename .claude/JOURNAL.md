@@ -9,6 +9,71 @@ understand the *reasoning* behind the code. Newest entries at the top.
 
 ---
 
+## 2026-06-14 — Phase 2: 16-bit native decode + lossless f16 transport
+
+**Decision:** native RAW now decodes to **16-bit scene-linear** and reaches the
+GPU with **no lossy step**. libraw runs at `output_bps = 16`, `gamm = [1,1]`
+(unity gamma = no tone curve), sRGB primaries, camera WB. Rust normalizes the
+u16 (white = 65535 → 1.0), converts to **f16 RGBA**, and writes a raw buffer to
+`$TMPDIR/lr_*.f16rgba`; the frontend reads it into a `Uint16Array` and uploads
+`RGBA16F`/`HALF_FLOAT`. The old base64-JPEG transport is gone for native.
+
+**Why a temp file, not IPC:** an f16 RGBA proxy is ~80 MB; a full 24 MP frame is
+~190 MB; 100 MP ≈ 800 MB. Base64 over the IPC bridge would inflate that ~33% and
+stall. A temp file the frontend memory-maps and deletes is the cheap path the
+plan called for.
+
+**Why convert linear→perceptual on *sample* (the key shader insight):** the
+NR/detail/artistic stages were tuned for an sRGB-encoded carrier. Rather than
+fork them, `sampleImg` does `uInputLinear ? linearToSrgb(texel) : texel`, so a
+native linear texel enters the *same* perceptual carrier as a web sRGB texel;
+the WB block's `srgbToLinear()` then recovers the exact linear value losslessly.
+One pipeline, both source kinds, and **source headroom (> 1.0) flows straight
+through** — an 8-bit source maxes at linear 1.0, but a 16-bit source can deliver
+linear 4.0 and have it survive into the float FBO with no exposure push.
+
+**`imageStore` is now a tagged union** `SourceImage = BitmapSource | F16Source`.
+`setImage` branches on `kind` for the upload format; `TexEntry.linear` drives
+`uInputLinear`. f16 proxies have no `ImageBitmap`, so their import thumbnail is
+**GPU-rendered** (`renderSourceThumbnail`) instead of a CPU `drawImage`.
+
+**Gotchas / decisions:**
+- **Endianness.** libraw emits native-endian u16; Rust writes f16 **little-endian**
+  (`to_le_bytes`) and the frontend reads a host-endian `Uint16Array`. All Tauri
+  desktop targets (macOS x86_64/aarch64) are LE, so they agree. Documented at
+  both ends; would need a byteswap on a BE host (none shipped).
+- **fs scope.** macOS `temp_dir()` is `/var/folders/...`, a symlink to
+  `/private/var/...`. Rust `canonicalize()`s the path so it matches the existing
+  `/private/**` read scope; added `fs:allow-remove` for cleanup.
+- **`no_auto_bright = 0`** kept (same baseline exposure as the old 8-bit proxy),
+  so the look doesn't jump — the win is 16-bit *precision/latitude*, not a
+  re-exposure. Auto-bright clips a few % of highlights at the white level either
+  way; recoverable highlights are the ones below it that 8-bit quantized away.
+- Kept the old `decode_raw` (8-bit JPEG) command + test alongside the new
+  `decode_raw_f16` — proves the legacy path still compiles/runs and avoids
+  dead-code churn.
+
+**Verification (headless — strong):**
+- `cargo test` on the real X-T2 RAF: 16-bit proxy decodes to **16 120 distinct
+  levels** (8-bit holds ≤256), max linearity error **0.0492** vs
+  `srgbToLinear(8-bit sRGB)`, and midtones sit below their sRGB values — i.e. the
+  buffer really is linear. The f16 temp file is exactly `w*h*4*2` bytes.
+- `preview_eval` with a **synthesized f16 source** (no native app needed):
+  a linear-4.0 source yields `fboStats().max = 4.0` with **no** exposure (source
+  headroom an 8-bit input can't hold); −3 EV recovers that "blown" patch from 255
+  to **187** (detail back); a linear-0.25 source displays at **137** =
+  `linearToSrgb(0.25)·255`. `getError` clean. The web 8-bit path stays
+  pixel-identical (128→128) and all samples still render in the UI.
+- `pnpm typecheck` + 68 vitest + web `pnpm build` green.
+
+**Needs manual confirmation (native GUI — cannot headless):** `pnpm tauri:dev`,
+import the real RAF, confirm WKWebView gives the f16 proxy (fast), the temp-file
+IPC round-trip works end-to-end, and pulling exposure/highlights down reveals
+highlight gradation the old 8-bit proxy couldn't. The decode + GPU mechanics are
+both proven above; only the live WKWebView + Tauri-IPC/fs path is unverified.
+
+---
+
 ## 2026-06-14 — Phase 1: float / linear pipeline core (WebGL2 + RGBA16F)
 
 **Decision:** converted the renderer from WebGL1 single-pass to **WebGL2

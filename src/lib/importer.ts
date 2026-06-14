@@ -1,6 +1,7 @@
 import type { CameraMeta, Photo, PhotoSource } from '../types'
 import { defaultEdits, cloneEdits } from './edits'
-import { putBitmap } from './imageStore'
+import { bitmapSource, putImage, type SourceImage } from './imageStore'
+import { renderSourceThumbnail } from './offscreen'
 import type { ImportProgress, ImportStage } from './importProgress'
 import { decodeImageFile, isImportableFile } from './raw/decode'
 import { generateSamples } from './samples'
@@ -23,7 +24,8 @@ function makeThumb(source: ImageBitmap | HTMLCanvasElement, maxEdge = 320): stri
 function makePhoto(
   name: string,
   title: string,
-  bmp: ImageBitmap,
+  width: number,
+  height: number,
   thumb: string,
   meta?: CameraMeta,
 ): Photo {
@@ -32,8 +34,8 @@ function makePhoto(
     id: nextId(),
     name,
     title,
-    width: bmp.width,
-    height: bmp.height,
+    width,
+    height,
     rating: 0,
     addedAt: Date.now(),
     thumb,
@@ -45,22 +47,22 @@ function makePhoto(
 }
 
 /**
- * Build a Photo from a natively-decoded RAW. The in-memory bitmap is a
- * downscaled editing proxy; `source` records the on-disk path and true size so
- * export can re-decode at full resolution. `width`/`height` report the true
- * size (display and metadata are correct; the proxy is just lighter to edit).
+ * Build a Photo from a natively-decoded RAW. The in-memory source is a
+ * downscaled editing proxy (16-bit f16 for native); `source` records the on-disk
+ * path and true size so export can re-decode at full resolution. `width`/`height`
+ * report the true size (display and metadata are correct; the proxy is lighter).
  */
 export function buildProxyPhoto(
   name: string,
-  proxy: ImageBitmap,
+  proxy: SourceImage,
   source: PhotoSource,
   meta?: CameraMeta,
 ): Photo {
-  const photo = makePhoto(name, name.replace(/\.[^.]+$/, ''), proxy, makeThumb(proxy), meta)
-  photo.width = source.fullWidth
-  photo.height = source.fullHeight
+  // f16 proxies have no ImageBitmap, so the thumbnail is GPU-rendered.
+  const thumb = proxy.kind === 'bitmap' ? makeThumb(proxy.bitmap) : renderSourceThumbnail(proxy)
+  const photo = makePhoto(name, name.replace(/\.[^.]+$/, ''), source.fullWidth, source.fullHeight, thumb, meta)
   photo.source = source
-  putBitmap(photo.id, proxy)
+  putImage(photo.id, proxy)
   return photo
 }
 
@@ -69,8 +71,8 @@ export async function loadSamplePhotos(): Promise<Photo[]> {
   return Promise.all(
     samples.map(async (s) => {
       const bmp = await createImageBitmap(s.canvas)
-      const photo = makePhoto(s.name, s.title, bmp, makeThumb(s.canvas))
-      putBitmap(photo.id, bmp)
+      const photo = makePhoto(s.name, s.title, bmp.width, bmp.height, makeThumb(s.canvas))
+      putImage(photo.id, bitmapSource(bmp))
       return photo
     }),
   )
@@ -101,8 +103,8 @@ export async function importFiles(
       const { bitmap, meta } = await decodeImageFile(file, emit)
       emit('finishing')
       const title = file.name.replace(/\.[^.]+$/, '')
-      const photo = makePhoto(file.name, title, bitmap, makeThumb(bitmap), meta)
-      putBitmap(photo.id, bitmap)
+      const photo = makePhoto(file.name, title, bitmap.width, bitmap.height, makeThumb(bitmap), meta)
+      putImage(photo.id, bitmapSource(bitmap))
       photos.push(photo)
     } catch (err) {
       console.warn(`Could not decode ${file.name}`, err)

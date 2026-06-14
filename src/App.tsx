@@ -7,7 +7,7 @@ import { TopBar } from './components/TopBar'
 import { buildProxyPhoto, importFiles, loadSamplePhotos } from './lib/importer'
 import type { ImportProgress } from './lib/importProgress'
 import type { Photo } from './types'
-import { downloadBlob, exportJpeg, exportJpegFromBitmap } from './lib/offscreen'
+import { downloadBlob, exportFromSource, exportJpeg } from './lib/offscreen'
 import { saveUserPresets } from './lib/userPresets'
 import {
   basename,
@@ -62,7 +62,7 @@ function Shell() {
     let blob: Blob | null
     if (isTauri() && selected.source) {
       const full = await decodeRawNative(selected.source.path, 0)
-      blob = await exportJpegFromBitmap(full.bitmap, selected.edits)
+      blob = await exportFromSource(full.source, selected.edits)
     } else {
       blob = await exportJpeg(selected, selected.edits)
     }
@@ -113,7 +113,7 @@ function Shell() {
             if (isRawPath(path)) {
               const d = await decodeRawNative(path, PROXY_MAX_EDGE)
               added.push(
-                buildProxyPhoto(name, d.bitmap, {
+                buildProxyPhoto(name, d.source, {
                   path,
                   fullWidth: d.fullWidth,
                   fullHeight: d.fullHeight,

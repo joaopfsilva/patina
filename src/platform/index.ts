@@ -7,6 +7,8 @@
  * bundle never loads them and works unchanged in a plain browser.
  */
 
+import { f16Source, type SourceImage } from '../lib/imageStore'
+
 const IMAGE_EXTENSIONS = [
   'jpg',
   'jpeg',
@@ -64,8 +66,9 @@ export async function saveExport(blob: Blob, suggestedName: string): Promise<boo
 }
 
 export interface NativeDecoded {
-  bitmap: ImageBitmap
-  /** True decoded resolution (a proxy bitmap still reports the full size here). */
+  /** 16-bit linear f16 source (proxy or full-res), ready for an RGBA16F upload. */
+  source: SourceImage
+  /** True decoded resolution (a proxy still reports the full size here). */
   fullWidth: number
   fullHeight: number
   width: number
@@ -75,6 +78,10 @@ export interface NativeDecoded {
 /**
  * Decode a RAW file with the native Rust decoder (Tauri only). `maxEdge = 0`
  * decodes full resolution; a positive value returns a downscaled editing proxy.
+ *
+ * Transport is **lossless 16-bit**: Rust writes a raw f16-RGBA buffer to a temp
+ * file (never an 8-bit/JPEG codec, which browsers would downsample), and we read
+ * it straight into a `Uint16Array` of half-float bit patterns.
  */
 export async function decodeRawNative(path: string, maxEdge: number): Promise<NativeDecoded> {
   const { invoke } = await import('@tauri-apps/api/core')
@@ -83,12 +90,20 @@ export async function decodeRawNative(path: string, maxEdge: number): Promise<Na
     full_height: number
     width: number
     height: number
-    jpeg_base64: string
-  }>('decode_raw', { path, maxEdge })
-  const blob = await (await fetch(`data:image/jpeg;base64,${res.jpeg_base64}`)).blob()
-  const bitmap = await createImageBitmap(blob)
+    temp_path: string
+  }>('decode_raw_f16', { path, maxEdge })
+
+  const { readFile, remove } = await import('@tauri-apps/plugin-fs')
+  const bytes = await readFile(res.temp_path)
+  // Reinterpret the raw bytes as f16 (host-endian == little-endian on macOS,
+  // matching the Rust writer). Zero-copy when the buffer is exact, else sliced.
+  const exact = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+  const buf = exact ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  const data = new Uint16Array(buf)
+  remove(res.temp_path).catch(() => {}) // best-effort cleanup; OS clears $TMPDIR anyway
+
   return {
-    bitmap,
+    source: f16Source(data, res.width, res.height),
     fullWidth: res.full_width,
     fullHeight: res.full_height,
     width: res.width,
