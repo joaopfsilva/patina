@@ -9,6 +9,62 @@ understand the *reasoning* behind the code. Newest entries at the top.
 
 ---
 
+## 2026-06-14 — Phase 4: tiled export for 100 MP+
+
+**Decision:** TIFF export renders in independent tiles (`renderTiles`, default
+2048²) so the GPU only ever holds a tile-sized FBO. Native streams each tile to a
+Rust raster scratch file on disk (`export_tiff_open`/`write_tile`/`finalize`) so a
+100 MP result never lives in JS either; web assembles in a JS buffer.
+
+**Research finding that simplified everything — no halo needed.** The plan
+budgeted a per-tile halo for NR/clarity/sharpen. But those stages sample the
+**source texture**, never neighbouring *output* — and the source is one complete
+texture (≤ 16384 px). So each output pixel depends only on source texels, making
+output tiles **embarrassingly independent**. Halo/overlap is only needed for tiled
+*source* (panoramas > 16384 px), which the plan defers — I throw a clear error.
+
+**Bottleneck → the real fix: coordinate determinism.** First cut mapped a tile via
+a normalized rect (`fUv = uTile.xy + vUv*uTile.zw`, interpolated varying). Diffing
+tiled vs single-pass showed **~10 pixels off by ≤21/65535** — not a seam, but not
+bit-exact. Cause: with non-power-of-2 tile fractions, the float rounding of that
+transform (and of the rasterizer's `vUv` interpolation across a differently-scaled
+quad) drifts sub-ULP, which `grain`'s `floor()` and the mask `smoothstep` edges
+amplify to ±1. Clean power-of-2 boundaries (x=64) were already bit-identical,
+which pinned it to coordinate rounding.
+  - **Fix:** derive `fUv` from `gl_FragCoord` + the tile's *integer* pixel offset
+    (`uTileRect`, `uFullSize`): `fUv = (uTileRect.xy + vec2(gl_FragCoord.x,
+    uTileRect.w - gl_FragCoord.y)) / uFullSize`. The numerator is exact integer
+    arithmetic (pixel + 0.5) identical across any tiling; one divide by the same
+    full size. Result: **bit-identical** (0 diff) with grain + sharpen + mask
+    across non-power-of-2 boundaries. The develop vertex shader no longer needs a
+    `vUv` varying at all.
+  - This also made the preview coordinate exact (was interpolated) — sub-ULP, no
+    visible change; unedited identity (128→128) and f16 headroom (4.0) still hold.
+
+**Cleanup:** the streaming path supersedes Phase 3's `saveTiffNative`, so I removed
+it and the now-unused `encode_tiff` command (its encoder fn `encode_tiff16_file`
+lives on — `export_finalize` uses it). Cancel = `AbortController`; the tile loop
+checks `signal` and `await`s a macrotask each tile so the UI can paint + abort.
+
+**Verification (headless — strong):**
+- `cargo test`: `tiled_assembly_places_tiles_correctly` scatters two tiles into a
+  4×2 raster and round-trips the exact pixels; the 16-bit TIFF encoder round-trips.
+  4/4 Rust tests pass, no warnings.
+- `preview_eval`: tiled (non-pow2 `tileSize=60`, 2×2) vs single-pass with grain +
+  sharpen + clarity + vignette + mask → **maxDiff 0, bit-identical**. GPU memory
+  bounded (tile FBO ≤ tileSize). No Phase 1/2 regression. `typecheck` + 70 vitest +
+  web `build` green.
+- The per-tile yield is throttled in the *headless* preview (background-tab timer
+  clamping made many-tile runs time out at 30 s) — a test-harness artifact, not a
+  real-app issue; verified with few tiles instead.
+
+**Needs manual confirmation (native GUI):** `pnpm tauri:dev`, export a 100 MP-class
+TIFF and watch memory stay bounded (no full-result GPU/JS allocation); confirm the
+streamed Rust assembly + progress + Cancel. Mechanics are cargo-tested + browser-
+proven; only the live Tauri streaming path is unverified.
+
+---
+
 ## 2026-06-14 — Phase 3: export dialog (JPEG quality / 16-bit TIFF / Instagram)
 
 **Decision:** a real export UI (`ExportDialog`) + an orchestration module

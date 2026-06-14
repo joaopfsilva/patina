@@ -1321,10 +1321,16 @@ input[type='range'].slider-input {
 }
 
 .export-progress {
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
-.export-progress-fill {
+.export-progress-text {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.export-progress-pulse {
   animation: export-pulse 1.1s ease-in-out infinite;
 }
 

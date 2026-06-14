@@ -124,43 +124,118 @@ function getSrgb16Lut(): Uint16Array {
   return lut
 }
 
+/** Output pixel size for an export (cropped-full, or the explicit target). */
+export function outputSize(full: SourceImage, edits: EditState, target?: TargetSize): TargetSize {
+  if (target) return target
+  const crop = edits.crop ?? { x: 0, y: 0, w: 1, h: 1 }
+  return { w: Math.max(1, Math.round(full.width * crop.w)), h: Math.max(1, Math.round(full.height * crop.h)) }
+}
+
+/** Receives one tile's 16-bit sRGB RGB data (top-origin) + its position in the full image. */
+export type TileSink = (tile: Uint16Array, x0: number, y0: number, tileW: number, tileH: number) => void | Promise<void>
+
+export interface TileOptions {
+  tileSize?: number
+  onProgress?: (fraction: number) => void
+  signal?: AbortSignal
+}
+
 /**
- * Render the develop result and return **16-bit sRGB RGB** data for TIFF export.
- * The develop pass writes linear to the float FBO; we read it back as half-float
- * and apply the output transform (linear → sRGB, 16-bit) via a LUT. Rows are
- * flipped to top-origin so the encoded TIFF is upright.
+ * Render the develop result in independent tiles, handing each to `sink` as
+ * 16-bit sRGB RGB (top-origin). The GPU only ever holds one tile-sized FBO, so
+ * memory stays bounded regardless of output size. **No halo is needed:** the
+ * shader's neighborhood stages (NR/clarity/sharpen) sample the full SOURCE
+ * texture, never neighbour output, so each output tile is independent and the
+ * result is bit-identical to a single-pass render. (Requires one source texture
+ * ≤ 16384 px; a larger source would need tiled-source support — see the throw.)
  */
-export function renderTiff16(
+export async function renderTiles(
+  full: SourceImage,
+  edits: EditState,
+  target: TargetSize | undefined,
+  sink: TileSink,
+  opts: TileOptions = {},
+): Promise<TargetSize> {
+  const r = getRenderer()
+  const key = '__export_tiles__'
+  r.dropImage(key)
+  const entry = r.setImage(key, full)
+  if (Math.max(entry.width, entry.height) > 16384) {
+    r.dropImage(key)
+    throw new Error(
+      `Source is ${entry.width}×${entry.height}px; tiled-source export (> 16384px) is not yet supported`,
+    )
+  }
+  const { w: W, h: H } = outputSize(full, edits, target)
+  const tileSize = Math.max(16, opts.tileSize ?? 2048)
+  const lut = getSrgb16Lut()
+  const cols = Math.ceil(W / tileSize)
+  const rows = Math.ceil(H / tileSize)
+  const total = cols * rows
+  let done = 0
+  try {
+    for (let ty = 0; ty < rows; ty++) {
+      for (let tx = 0; tx < cols; tx++) {
+        if (opts.signal?.aborted) throw new DOMException('Export cancelled', 'AbortError')
+        const x0 = tx * tileSize
+        const y0 = ty * tileSize
+        const tw = Math.min(tileSize, W - x0)
+        const th = Math.min(tileSize, H - y0)
+        r.canvas.width = tw
+        r.canvas.height = th
+        r.render(key, edits, { tile: { x0, y0, fullW: W, fullH: H } })
+        const { data: lin } = r.readFboHalf() // tw×th RGBA f16, bottom-origin
+        const tile = new Uint16Array(tw * th * 3)
+        for (let y = 0; y < th; y++) {
+          const srcRow = (th - 1 - y) * tw // flip to top-origin
+          const dstRow = y * tw * 3
+          for (let x = 0; x < tw; x++) {
+            const s = (srcRow + x) * 4
+            const d = dstRow + x * 3
+            tile[d] = lut[lin[s]]
+            tile[d + 1] = lut[lin[s + 1]]
+            tile[d + 2] = lut[lin[s + 2]]
+          }
+        }
+        await sink(tile, x0, y0, tw, th)
+        done++
+        opts.onProgress?.(done / total)
+        await new Promise((res) => setTimeout(res)) // yield: paint progress, stay cancellable
+      }
+    }
+  } finally {
+    r.dropImage(key)
+  }
+  return { w: W, h: H }
+}
+
+/**
+ * Render the develop result to a single in-memory 16-bit sRGB RGB buffer for
+ * TIFF export (web, or moderate native exports). Internally tiled, so the GPU
+ * stays bounded; the assembled buffer lives in JS. For 100 MP native exports use
+ * the streaming path (`renderTiles` + the Rust assembler) to bound JS memory too.
+ */
+export async function renderTiff16(
   full: SourceImage,
   edits: EditState,
   target?: TargetSize,
-): { data: Uint16Array; width: number; height: number } {
-  const r = getRenderer()
-  const key = '__export_tiff__'
-  r.dropImage(key)
-  r.setImage(key, full)
-  const crop = edits.crop ?? { x: 0, y: 0, w: 1, h: 1 }
-  const w = target ? target.w : Math.max(1, Math.round(full.width * crop.w))
-  const h = target ? target.h : Math.max(1, Math.round(full.height * crop.h))
-  r.canvas.width = w
-  r.canvas.height = h
-  r.render(key, edits)
-  const { data: lin } = r.readFboHalf() // RGBA f16, bottom-origin
-  const lut = getSrgb16Lut()
-  const out = new Uint16Array(w * h * 3)
-  for (let y = 0; y < h; y++) {
-    const srcRow = (h - 1 - y) * w * 4 // flip to top-origin
-    const dstRow = y * w * 3
-    for (let x = 0; x < w; x++) {
-      const s = srcRow + x * 4
-      const d = dstRow + x * 3
-      out[d] = lut[lin[s]]
-      out[d + 1] = lut[lin[s + 1]]
-      out[d + 2] = lut[lin[s + 2]]
-    }
-  }
-  r.dropImage(key)
-  return { data: out, width: w, height: h }
+  opts: TileOptions = {},
+): Promise<{ data: Uint16Array; width: number; height: number }> {
+  const { w: W, h: H } = outputSize(full, edits, target)
+  const out = new Uint16Array(W * H * 3)
+  await renderTiles(
+    full,
+    edits,
+    target,
+    (tile, x0, y0, tw, th) => {
+      for (let y = 0; y < th; y++) {
+        const src = y * tw * 3
+        out.set(tile.subarray(src, src + tw * 3), ((y0 + y) * W + x0) * 3)
+      }
+    },
+    opts,
+  )
+  return { data: out, width: W, height: H }
 }
 
 export function downloadBlob(blob: Blob, filename: string) {

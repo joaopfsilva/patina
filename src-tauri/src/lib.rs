@@ -10,18 +10,52 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![decode_raw, decode_raw_f16, encode_tiff])
+        .invoke_handler(tauri::generate_handler![
+            decode_raw,
+            decode_raw_f16,
+            export_tiff_open,
+            export_tiff_write_tile,
+            export_tiff_finalize
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
-/// Pack a 16-bit RGB buffer (written to `in_path` by the frontend) into a 16-bit
-/// TIFF at `out_path`. Reading via a temp file keeps a 100+ MB payload off IPC.
+// --- Tiled export (Phase 4): the GPU renders tiles, Rust assembles them on disk,
+// so a 100 MP result never lives in JS or on the GPU all at once.
+
+/// Create the raster scratch file sized for the final 16-bit RGB image.
 #[tauri::command]
-async fn encode_tiff(in_path: String, out_path: String, width: u32, height: u32) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || encode::encode_tiff16_file(&in_path, &out_path, width, height))
+async fn export_tiff_open(raw_path: String, width: u32, height: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || encode::export_open(&raw_path, width, height))
         .await
-        .map_err(|e| format!("encode task failed: {e}"))?
+        .map_err(|e| format!("open task failed: {e}"))?
+}
+
+/// Scatter one tile (staged at `data_path`) into the raster scratch file.
+#[tauri::command]
+async fn export_tiff_write_tile(
+    raw_path: String,
+    data_path: String,
+    full_width: u32,
+    x0: u32,
+    y0: u32,
+    tile_w: u32,
+    tile_h: u32,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        encode::export_write_tile(&raw_path, &data_path, full_width, x0, y0, tile_w, tile_h)
+    })
+    .await
+    .map_err(|e| format!("write-tile task failed: {e}"))?
+}
+
+/// Encode the assembled raster scratch file to a 16-bit TIFF and delete it.
+#[tauri::command]
+async fn export_tiff_finalize(raw_path: String, out_path: String, width: u32, height: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || encode::export_finalize(&raw_path, &out_path, width, height))
+        .await
+        .map_err(|e| format!("finalize task failed: {e}"))?
 }
 
 #[derive(serde::Serialize)]

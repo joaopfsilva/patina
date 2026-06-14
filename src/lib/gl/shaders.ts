@@ -4,11 +4,10 @@ export const MAX_MASKS = 8
 
 export const VERTEX_SHADER = `#version 300 es
 in vec2 aPos;
-out vec2 vUv;
 
 void main() {
-  // Map clip space to top-left-origin UV space so image math matches CSS/canvas coords.
-  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
+  // The fragment derives its full-image coordinate from gl_FragCoord (see fUv),
+  // so the vertex stage only needs to place the fullscreen quad.
   gl_Position = vec4(aPos, 0.0, 1.0);
 }
 `
@@ -28,7 +27,6 @@ void main() {
 export const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
-in vec2 vUv;
 out vec4 fragColor;
 
 uniform sampler2D uImage;
@@ -36,6 +34,8 @@ uniform sampler2D uCurve;
 uniform vec2 uTexel;       // texel size of the source image
 uniform vec4 uCrop;        // x, y, w, h in normalized image space (top-left origin)
 uniform float uInputLinear; // 1.0 when uImage holds linear data (native 16-bit f16)
+uniform vec4 uTileRect;    // this tile's pixel rect in the full output: (x0, y0, tileW, tileH)
+uniform vec2 uFullSize;    // full output size in pixels (whole-image render: uTileRect = (0,0,W,H))
 
 uniform float uTemp;       // -1..1
 uniform float uTint;       // -1..1
@@ -170,7 +170,13 @@ vec3 applyLocal(vec3 col, vec4 tone, vec4 tone2, vec2 wb, float clarityDetail) {
 }
 
 void main() {
-  vec2 uv = vUv;
+  // fUv = this fragment's coordinate in the FULL output (0..1), derived from the
+  // integer pixel grid via gl_FragCoord (top-origin) + the tile's pixel offset.
+  // Doing the arithmetic in integer pixels before a single divide makes a tile's
+  // result *bit-identical* to a whole-image render (no rasterizer-interpolation
+  // drift), so source sampling and spatial effects are seamless across tiles.
+  vec2 fUv = (uTileRect.xy + vec2(gl_FragCoord.x, uTileRect.w - gl_FragCoord.y)) / uFullSize;
+  vec2 uv = fUv;
   vec3 col = sampleImg(uv);
 
   // --- Noise reduction: edge-aware luma/chroma smoothing on the source.
@@ -331,12 +337,12 @@ void main() {
       vec4 geo = uMaskGeoA[i];
       float w;
       if (uMaskType[i] < 0.5) {
-        vec2 d = (vUv - geo.xy) / max(geo.zw, vec2(1e-4));
+        vec2 d = (fUv - geo.xy) / max(geo.zw, vec2(1e-4));
         float feather = clamp(uMaskFeather[i], 0.001, 1.0);
         w = 1.0 - smoothstep(1.0 - feather, 1.0, length(d));
       } else {
         vec2 axis = geo.zw - geo.xy;
-        float t = dot(vUv - geo.xy, axis) / max(dot(axis, axis), 1e-6);
+        float t = dot(fUv - geo.xy, axis) / max(dot(axis, axis), 1e-6);
         w = 1.0 - smoothstep(0.0, 1.0, clamp(t, 0.0, 1.0));
       }
       if (uMaskInvert[i] > 0.5) w = 1.0 - w;
@@ -348,14 +354,14 @@ void main() {
   }
 
   // --- Post-crop vignette.
-  vec2 vd = vUv - 0.5;
+  vec2 vd = fUv - 0.5;
   float vig = smoothstep(0.25, 0.85, length(vd) * 1.3);
   col *= 1.0 + uVignette * vig * 0.85;
 
   // --- Film grain.
   if (uGrain > 0.0) {
-    float gn = hash(floor(vUv * 900.0) + uGrainSeed);
-    float gn2 = hash(floor(vUv * 900.0) + uGrainSeed + 7.31);
+    float gn = hash(floor(fUv * 900.0) + uGrainSeed);
+    float gn2 = hash(floor(fUv * 900.0) + uGrainSeed + 7.31);
     col += (gn + gn2 - 1.0) * uGrain * 0.12;
   }
 

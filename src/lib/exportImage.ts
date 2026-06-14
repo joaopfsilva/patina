@@ -1,7 +1,15 @@
 import type { CropRect, EditState, Photo } from '../types'
-import { decodeRawNative, isTauri, saveExport, saveTiffNative } from '../platform'
+import {
+  decodeRawNative,
+  isTauri,
+  pickTiffSavePath,
+  saveExport,
+  tiffStreamFinalize,
+  tiffStreamOpen,
+  tiffStreamWriteTile,
+} from '../platform'
 import { getImage, type SourceImage } from './imageStore'
-import { downloadBlob, exportFromSource, renderTiff16, type TargetSize } from './offscreen'
+import { downloadBlob, exportFromSource, outputSize, renderTiff16, renderTiles, type TargetSize } from './offscreen'
 import { encodeTiffRgb16 } from './tiff'
 
 export type ExportFormat = 'jpeg' | 'tiff' | 'instagram'
@@ -34,6 +42,13 @@ export interface ExportResult {
   filename: string
   /** True when written via the native Save dialog; false when downloaded (web). */
   savedNatively: boolean
+}
+
+export interface ExportHooks {
+  /** 0..1 progress (per-tile for tiled TIFF). */
+  onProgress?: (fraction: number) => void
+  /** Abort a long (tiled) export; the loop checks it between tiles. */
+  signal?: AbortSignal
 }
 
 /** Cropped-view pixel size for a photo (full image minus the edit crop). */
@@ -85,8 +100,17 @@ export function outputDimensions(photo: Photo, edits: EditState, s: ExportSettin
  * Render + encode + save a photo per the export settings. One render pipeline
  * (the develop shader) feeds every format: JPEG/Instagram tone-map to 8-bit via
  * the display canvas; TIFF reads the 16-bit float FBO and writes 16-bit sRGB.
+ *
+ * Native TIFF streams tiles to the Rust assembler (bounded memory — the 100 MP
+ * path); web TIFF assembles in JS. Returns `null` if the user cancels the native
+ * Save dialog; throws `AbortError` if a tiled export is cancelled mid-flight.
  */
-export async function runExport(photo: Photo, edits: EditState, s: ExportSettings): Promise<ExportResult> {
+export async function runExport(
+  photo: Photo,
+  edits: EditState,
+  s: ExportSettings,
+  hooks: ExportHooks = {},
+): Promise<ExportResult | null> {
   // Full-res source: native re-decodes the RAW at full size (16-bit f16); web
   // already holds the full image in the store.
   const source: SourceImage | undefined =
@@ -96,10 +120,26 @@ export async function runExport(photo: Photo, edits: EditState, s: ExportSetting
   const base = photo.name.replace(/\.[^.]+$/, '')
 
   if (s.format === 'tiff') {
-    const { data, width, height } = renderTiff16(source, edits)
     const filename = `${base}_edited.tif`
-    if (isTauri()) return { filename, savedNatively: await saveTiffNative(data, width, height, filename) }
+    if (isTauri()) {
+      const outPath = await pickTiffSavePath(filename)
+      if (!outPath) return null // user cancelled the Save dialog
+      const { w, h } = outputSize(source, edits)
+      const rawPath = `${outPath}.lr16raw`
+      await tiffStreamOpen(rawPath, w, h)
+      await renderTiles(
+        source,
+        edits,
+        undefined,
+        (tile, x0, y0, tw, th) => tiffStreamWriteTile(rawPath, tile, w, x0, y0, tw, th),
+        hooks,
+      )
+      await tiffStreamFinalize(rawPath, outPath, w, h)
+      return { filename, savedNatively: true }
+    }
+    const { data, width, height } = await renderTiff16(source, edits, undefined, hooks)
     downloadBlob(encodeTiffRgb16(data, width, height), filename)
+    hooks.onProgress?.(1)
     return { filename, savedNatively: false }
   }
 
@@ -111,8 +151,10 @@ export async function runExport(photo: Photo, edits: EditState, s: ExportSetting
     target = r.target
     renderEdits = r.edits
   }
+  hooks.onProgress?.(0.1)
   const blob = await exportFromSource(source, renderEdits, s.quality, target)
   if (!blob) throw new Error('Export render failed')
+  hooks.onProgress?.(1)
   const filename = `${base}${s.format === 'instagram' ? '_ig' : '_edited'}.jpg`
   const savedNatively = await saveExport(blob, filename)
   if (!savedNatively) downloadBlob(blob, filename)

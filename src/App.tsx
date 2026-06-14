@@ -5,7 +5,7 @@ import { Filmstrip } from './components/Filmstrip'
 import { ImportProgressToast } from './components/ImportProgressToast'
 import { Library } from './components/Library'
 import { TopBar } from './components/TopBar'
-import { runExport, type ExportSettings } from './lib/exportImage'
+import { runExport, type ExportHooks, type ExportSettings } from './lib/exportImage'
 import { buildProxyPhoto, importFiles, loadSamplePhotos } from './lib/importer'
 import type { ImportProgress } from './lib/importProgress'
 import type { Photo } from './types'
@@ -58,17 +58,23 @@ function Shell() {
   }, [state.notice, dispatch])
 
   const handleExport = useCallback(
-    async (settings: ExportSettings) => {
+    async (settings: ExportSettings, hooks: ExportHooks) => {
       if (!selected) return
       try {
-        const { filename, savedNatively } = await runExport(selected, selected.edits, settings)
-        dispatch({
-          type: 'notify',
-          message: `${savedNatively ? 'Exported' : 'Downloaded'} ${filename}`,
-        })
+        const result = await runExport(selected, selected.edits, settings, hooks)
+        if (result) {
+          dispatch({
+            type: 'notify',
+            message: `${result.savedNatively ? 'Exported' : 'Downloaded'} ${result.filename}`,
+          })
+        }
       } catch (err) {
-        console.warn('Export failed', err)
-        dispatch({ type: 'notify', message: 'Export failed', kind: 'error' })
+        if ((err as Error)?.name === 'AbortError') {
+          dispatch({ type: 'notify', message: 'Export cancelled' })
+        } else {
+          console.warn('Export failed', err)
+          dispatch({ type: 'notify', message: 'Export failed', kind: 'error' })
+        }
       }
     },
     [selected, dispatch],

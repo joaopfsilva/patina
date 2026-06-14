@@ -71,36 +71,6 @@ export async function saveExport(
   return true
 }
 
-/**
- * Save a 16-bit RGB buffer as a TIFF via the native encoder (Tauri only). The
- * raw buffer is staged to a sibling temp file (kept off IPC), Rust packs it into
- * a TIFF at the chosen path, then the staging file is removed. Returns false on
- * the web (caller uses the in-JS TIFF encoder + download instead).
- */
-export async function saveTiffNative(
-  data: Uint16Array,
-  width: number,
-  height: number,
-  suggestedName: string,
-): Promise<boolean> {
-  if (!isTauri()) return false
-  const { save } = await import('@tauri-apps/plugin-dialog')
-  const outPath = await save({
-    defaultPath: suggestedName,
-    filters: [{ name: 'TIFF image', extensions: ['tif', 'tiff'] }],
-  })
-  if (!outPath) return false
-  const { writeFile, remove } = await import('@tauri-apps/plugin-fs')
-  const { invoke } = await import('@tauri-apps/api/core')
-  const tmpPath = `${outPath}.lr16tmp`
-  await writeFile(tmpPath, new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
-  try {
-    await invoke('encode_tiff', { inPath: tmpPath, outPath, width, height })
-  } finally {
-    await remove(tmpPath).catch(() => {})
-  }
-  return true
-}
 
 export interface NativeDecoded {
   /** 16-bit linear f16 source (proxy or full-res), ready for an RGBA16F upload. */
@@ -146,6 +116,52 @@ export async function decodeRawNative(path: string, maxEdge: number): Promise<Na
     width: res.width,
     height: res.height,
   }
+}
+
+/** Open a native Save dialog for a TIFF and return the chosen path (Tauri only). */
+export async function pickTiffSavePath(suggestedName: string): Promise<string | null> {
+  if (!isTauri()) return null
+  const { save } = await import('@tauri-apps/plugin-dialog')
+  const path = await save({
+    defaultPath: suggestedName,
+    filters: [{ name: 'TIFF image', extensions: ['tif', 'tiff'] }],
+  })
+  return path ?? null
+}
+
+/**
+ * Streaming TIFF assembly (Phase 4): the GPU renders one tile at a time, Rust
+ * scatters each into a raster scratch file on disk, then encodes — so a 100 MP
+ * result never lives in JS or on the GPU all at once.
+ */
+export async function tiffStreamOpen(rawPath: string, width: number, height: number): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke('export_tiff_open', { rawPath, width, height })
+}
+
+export async function tiffStreamWriteTile(
+  rawPath: string,
+  tileData: Uint16Array,
+  fullWidth: number,
+  x0: number,
+  y0: number,
+  tileW: number,
+  tileH: number,
+): Promise<void> {
+  const { writeFile, remove } = await import('@tauri-apps/plugin-fs')
+  const { invoke } = await import('@tauri-apps/api/core')
+  const dataPath = `${rawPath}.tile`
+  await writeFile(dataPath, new Uint8Array(tileData.buffer, tileData.byteOffset, tileData.byteLength))
+  try {
+    await invoke('export_tiff_write_tile', { rawPath, dataPath, fullWidth, x0, y0, tileW, tileH })
+  } finally {
+    await remove(dataPath).catch(() => {})
+  }
+}
+
+export async function tiffStreamFinalize(rawPath: string, outPath: string, width: number, height: number): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke('export_tiff_finalize', { rawPath, outPath, width, height })
 }
 
 /** Open the native picker and return the raw file paths (Tauri only). */

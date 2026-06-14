@@ -12,6 +12,9 @@ export interface RenderOptions {
   before?: boolean
   /** Ignore the crop rect and show the full image — used while the crop tool is active. */
   ignoreCrop?: boolean
+  /** Tiled export: this tile's top-left pixel offset + the full output size. The
+   *  tile's own pixel dimensions are the canvas size. Omitted = whole-image render. */
+  tile?: { x0: number; y0: number; fullW: number; fullH: number }
 }
 
 /** Stats read back from the linear float framebuffer (headroom verification). */
@@ -297,6 +300,11 @@ export class GLRenderer {
     const crop = !opts.ignoreCrop && e.crop ? e.crop : { x: 0, y: 0, w: 1, h: 1 }
     gl.uniform4f(this.loc('uCrop'), crop.x, crop.y, crop.w, crop.h)
     gl.uniform2f(this.loc('uTexel'), 1 / entry.width, 1 / entry.height)
+    // Tiled export: derive the fragment's full-image coordinate from integer
+    // pixel offsets (see the shader's fUv), so each tile is bit-identical to the
+    // whole-image render. Whole-image render: offset 0, full size = canvas size.
+    gl.uniform4f(this.loc('uTileRect'), opts.tile?.x0 ?? 0, opts.tile?.y0 ?? 0, w, h)
+    gl.uniform2f(this.loc('uFullSize'), opts.tile?.fullW ?? w, opts.tile?.fullH ?? h)
 
     gl.uniform1f(this.loc('uTemp'), e.temp / 100)
     gl.uniform1f(this.loc('uTint'), e.tint / 100)

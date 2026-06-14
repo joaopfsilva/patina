@@ -158,7 +158,11 @@ export.)
     perceptual result back to linear (`srgbToLinear`) for the `RGBA16F` FBO.
 
 Uniforms are set in `renderer.ts` (`render`, `setColorGrade`, `setMasks`).
-`RenderOptions` supports `before` (default edits) and `ignoreCrop` (crop tool).
+`RenderOptions` supports `before` (default edits), `ignoreCrop` (crop tool), and
+`tile` (Phase 4 tiled export). The fragment derives its full-image coordinate
+`fUv` from `gl_FragCoord` + the tile's integer pixel offset (`uTileRect`/
+`uFullSize`), not from an interpolated varying — so a tile renders **bit-identical**
+to the whole image (the develop vertex shader needs only `gl_Position`).
 A single fullscreen quad (with `aPos` pinned to attribute 0) drives both
 programs; the float FBO is reallocated only when the output size changes.
 `renderer.ts` also exposes `glError()` and `fboStats()` (float readback: max/min
@@ -198,15 +202,31 @@ develop shader feeds every format (one pipeline, preview ≡ export).
   exports sRGB JPEG. IG re-compresses larger uploads, so 1080 minimizes its own
   degradation.
 
+### Tiling (`renderTiles` in `offscreen.ts`) — Phase 4
+TIFF export renders in **independent tiles** (default 2048²), so the GPU only ever
+holds one tile-sized FBO regardless of output size (100 MP+). **No halo is
+needed:** the develop shader's neighborhood stages (NR/clarity/sharpen) sample the
+full *source* texture, never neighbour output, so tiles are independent. Each
+fragment derives its full-image coordinate `fUv` from `gl_FragCoord` + the tile's
+integer pixel offset (`uTileRect`, `uFullSize`) — integer arithmetic before a
+single divide — so a tile is **bit-identical** to a whole-image render (verified:
+zero diff with grain + sharpen + mask across non-power-of-2 tile boundaries).
+- **Native** streams each tile to the Rust assembler (`export_tiff_open` →
+  `export_tiff_write_tile` scatters rows into a raster scratch file →
+  `export_tiff_finalize` encodes), so a 100 MP result never lives in JS either.
+- **Web** assembles tiles into one JS buffer (`renderTiff16`) → `lib/tiff.ts`.
+- Per-tile `onProgress` + an `AbortSignal` (Cancel) thread through `runExport`.
+- A source **> 16384 px** would need tiled *source* (not just output) — currently
+  a clear error; the common case (≤ GFX 100's 11648 px) is fully covered.
+
 ### Save
 `saveExport(blob, name, filters)` writes via the native Save dialog (Tauri) or a
-browser download; `saveTiffNative` does the temp-file + `encode_tiff` dance.
+browser download; `pickTiffSavePath` + the `tiffStream*` helpers drive the
+streaming TIFF assembly.
 
 ### Encoding notes
 - ✅ **No double-encode.** libraw → GPU is lossless 16-bit f16 (Phase 2); TIFF is
   lossless end-to-end (16-bit), JPEG is lossy only because JPEG is.
-- Single-FBO export is bounded by the 16384 px texture limit; **tiling (Phase 4)**
-  lifts that.
 
 ---
 
@@ -245,9 +265,9 @@ src/
     userPresets.ts       # presets, .lrwpreset format, sanitizer
   components/            # Develop, Library, PhotoCanvas, ExportDialog, overlays, panels
 src-tauri/
-  src/lib.rs             # Tauri builder + decode_raw / decode_raw_f16 / encode_tiff commands
+  src/lib.rs             # Tauri builder + decode_raw(_f16) / export_tiff_{open,write_tile,finalize}
   src/raw.rs             # libraw FFI: 8-bit jpeg proxy + 16-bit linear f16 decode
-  src/encode.rs          # 16-bit RGB TIFF encoder (image crate)
+  src/encode.rs          # 16-bit RGB TIFF encoder + tiled raster assembly (image crate)
 deploy/                  # web (VPS) Dockerfile / nginx / Caddy
 .claude/                 # JOURNAL, ARCHITECTURE, plans, v2
 ```
@@ -259,7 +279,8 @@ deploy/                  # web (VPS) Dockerfile / nginx / Caddy
   transport → `RGBA16F` → float pipeline), with real highlight/shadow latitude.
   **Web** imports are still **8-bit sRGB** (browser/`libraw-wasm` decode) — the
   math is 16-bit float but the web source caps the available latitude.
-- No **tiling** → export bounded by the 16384 px GPU texture limit (Phase 4).
+- Tiled *output* export is done (Phase 4); a **source > 16384 px** (giant
+  panoramas) would still need tiled *source* — currently a clear error.
 - No camera **color profiles / film-sim LUTs** yet (neutral libraw color only).
 - Catalog is **in-memory** (re-import after reload; presets persist).
 - Native imports carry no **EXIF** (web imports do, via libraw-wasm).

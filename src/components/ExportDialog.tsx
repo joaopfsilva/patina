@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Photo } from '../types'
 import {
   INSTAGRAM_PRESETS,
   outputDimensions,
   type ExportFormat,
+  type ExportHooks,
   type ExportSettings,
 } from '../lib/exportImage'
 
 interface ExportDialogProps {
   photo: Photo
   onClose: () => void
-  onExport: (settings: ExportSettings) => Promise<void>
+  onExport: (settings: ExportSettings, hooks: ExportHooks) => Promise<void>
 }
 
 const FORMATS: { id: ExportFormat; label: string; note: string }[] = [
@@ -24,6 +25,8 @@ export function ExportDialog({ photo, onClose, onExport }: ExportDialogProps) {
   const [quality, setQuality] = useState(0.92)
   const [igPresetId, setIgPresetId] = useState('square')
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const controllerRef = useRef<AbortController | null>(null)
 
   const settings: ExportSettings = { format, quality, igPresetId }
   const dims = outputDimensions(photo, photo.edits, settings)
@@ -38,13 +41,21 @@ export function ExportDialog({ photo, onClose, onExport }: ExportDialogProps) {
   }, [busy, onClose])
 
   const handleExport = async () => {
+    const controller = new AbortController()
+    controllerRef.current = controller
     setBusy(true)
+    setProgress(0)
     try {
-      await onExport(settings)
+      await onExport(settings, { onProgress: setProgress, signal: controller.signal })
     } finally {
       setBusy(false)
       onClose()
     }
+  }
+
+  const handleCancelClick = () => {
+    if (busy) controllerRef.current?.abort()
+    else onClose()
   }
 
   return (
@@ -114,13 +125,21 @@ export function ExportDialog({ photo, onClose, onExport }: ExportDialogProps) {
         </div>
 
         {busy && (
-          <div className="progress-track export-progress">
-            <div className="progress-fill export-progress-fill" style={{ width: '100%' }} />
+          <div className="export-progress">
+            <div className="progress-track">
+              <div
+                className={`progress-fill ${progress > 0 ? '' : 'export-progress-pulse'}`}
+                style={{ width: progress > 0 ? `${Math.round(progress * 100)}%` : '100%' }}
+              />
+            </div>
+            <div className="export-progress-text">
+              {progress > 0 ? `Exporting · ${Math.round(progress * 100)}%` : 'Working…'}
+            </div>
           </div>
         )}
 
         <div className="modal-actions">
-          <button className="btn" onClick={onClose} disabled={busy}>
+          <button className="btn" onClick={handleCancelClick}>
             Cancel
           </button>
           <button className="btn primary" onClick={() => void handleExport()} disabled={busy}>
