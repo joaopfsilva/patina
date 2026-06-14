@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CropRect, Mask, Photo } from '../types'
 import { rendererFor } from '../lib/gl/renderer'
 import { getImage } from '../lib/imageStore'
+import { resolveLut } from '../lib/lutStore'
 import { CropOverlay } from './CropOverlay'
 import { MaskOverlay } from './MaskOverlay'
 
@@ -79,6 +80,7 @@ export function PhotoCanvas({
       renderer.render(photo.id, photo.edits, {
         before: showBefore,
         ignoreCrop: cropMode,
+        lut: resolveLut(photo.edits),
       })
     })
     return () => cancelAnimationFrame(rafRef.current)

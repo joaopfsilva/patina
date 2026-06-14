@@ -3,6 +3,7 @@ import { halfToFloat, linearToSrgb } from './color'
 import { defaultEdits } from './edits'
 import { GLRenderer } from './gl/renderer'
 import { getImage, type SourceImage } from './imageStore'
+import { resolveLut } from './lutStore'
 
 /** Optional explicit output size (Instagram presets / resized export). */
 export interface TargetSize {
@@ -47,7 +48,7 @@ export function renderForHistogram(photo: Photo, edits: EditState): Uint8Array |
   const targetH = Math.max(1, Math.round((h / w) * targetW))
   r.canvas.width = targetW
   r.canvas.height = targetH
-  r.render(photo.id, edits)
+  r.render(photo.id, edits, { lut: resolveLut(edits) })
   return r.readPixels()
 }
 
@@ -59,7 +60,7 @@ export function renderThumbnail(photo: Photo, edits: EditState, maxEdge = 320): 
   const scale = Math.min(1, maxEdge / Math.max(w, h))
   r.canvas.width = Math.max(1, Math.round(w * scale))
   r.canvas.height = Math.max(1, Math.round(h * scale))
-  r.render(photo.id, edits)
+  r.render(photo.id, edits, { lut: resolveLut(edits) })
   return r.canvas.toDataURL('image/jpeg', 0.82)
 }
 
@@ -100,7 +101,7 @@ export function exportFromSource(
   const crop = edits.crop ?? { x: 0, y: 0, w: 1, h: 1 }
   r.canvas.width = target ? target.w : Math.max(1, Math.round(full.width * crop.w))
   r.canvas.height = target ? target.h : Math.max(1, Math.round(full.height * crop.h))
-  r.render(key, edits)
+  r.render(key, edits, { lut: resolveLut(edits) })
   return new Promise((resolve) =>
     r.canvas.toBlob((blob) => {
       r.dropImage(key)
@@ -183,7 +184,7 @@ export async function renderTiles(
         const th = Math.min(tileSize, H - y0)
         r.canvas.width = tw
         r.canvas.height = th
-        r.render(key, edits, { tile: { x0, y0, fullW: W, fullH: H } })
+        r.render(key, edits, { tile: { x0, y0, fullW: W, fullH: H }, lut: resolveLut(edits) })
         const { data: lin } = r.readFboHalf() // tw×th RGBA f16, bottom-origin
         const tile = new Uint16Array(tw * th * 3)
         for (let y = 0; y < th; y++) {

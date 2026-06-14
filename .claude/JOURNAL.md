@@ -9,6 +9,46 @@ understand the *reasoning* behind the code. Newest entries at the top.
 
 ---
 
+## 2026-06-14 — Add-on: profile / film-sim 3D-LUT stage
+
+**Decision:** added a WebGL2 `TEXTURE_3D` LUT stage to the develop shader for
+camera profiles / Fuji film-sims. Applied to the **base-developed `[0,1]` color**
+(right after the headroom clamp, before the creative stages), trilinear-sampled,
+identity by default. `.cube` LUTs are parsed (`lut.ts`) into a red-fastest RGB
+array that uploads directly as a 3D texture; they live in `lutStore` (session-
+scoped) and are referenced by `EditState.profile` — callers pass
+`resolveLut(edits)` to `render`, mirroring how `imageStore` keeps heavy data out
+of edit state.
+
+**Gotchas:**
+- **`sampler3D` needs an explicit precision** in GLSL ES 3.00 (`sampler2D` got a
+  default; `sampler3D` did not) → "No precision specified" compile error until I
+  added `precision highp sampler3D;`. Classic blank-screen-on-shader-error trap.
+- **Half-texel LUT addressing.** Sampling a size-N LUT at raw `[0,1]` clamps at
+  the edges; map to node centers with `col*(N-1)/N + 0.5/N` so the endpoints hit
+  the corner nodes exactly.
+- **8-bit RGBA8 3D texture** for the LUT nodes (not f16): trilinear filtering of
+  RGBA8 is guaranteed everywhere, and the GPU interpolates at higher precision
+  between nodes, so a 33³ creative LUT is smooth. (f16 nodes would be marginally
+  better but add a float-linear-filter dependency for little gain.)
+
+**Where it sits:** including `uUseLut` in the `artistic` bool means the float
+headroom is clamped to `[0,1]` before the LUT (a LUT's domain is `[0,1]`), exactly
+as the other display-referred stages.
+
+**Verification (headless):** `cargo`-free — `vitest` covers the `.cube` parser (5
+tests: identity, fractional, bad-count, missing-size, 1D rejection). `preview_eval`
+proved the GPU stage: a 2³ **R↔B-swap** LUT turns source (200,100,50) into
+(50,100,200); an identity LUT and no-LUT both leave it unchanged; `getError`
+clean. `lutStore` add/resolve/list verified. The Profile panel renders in Develop;
+`typecheck` + 75 vitest + web `build` green.
+
+**Deferred (honest):** no bundled film-sims (no real Fuji LUT data to ship —
+bring-your-own `.cube`), no RAF-makernote auto-select, no `.dcp`, no non-unit
+DOMAIN remap. The core stage + import path is fully working.
+
+---
+
 ## 2026-06-14 — Phase 4: tiled export for 100 MP+
 
 **Decision:** TIFF export renders in independent tiles (`renderTiles`, default

@@ -93,6 +93,8 @@ export interface EditState {
   grain: number
   crop: CropRect | null
   masks: Mask[]
+  /** Profile / film-sim LUT id (resolved via `lutStore`); absent = neutral. */
+  profile?: string
 }
 
 export interface HistorySnapshot {

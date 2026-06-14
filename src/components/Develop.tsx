@@ -29,6 +29,7 @@ import { HslPanel } from './HslPanel'
 import { MaskPanel } from './MaskPanel'
 import { Panel } from './Panel'
 import { PhotoCanvas } from './PhotoCanvas'
+import { ProfilePanel } from './ProfilePanel'
 import { Slider } from './Slider'
 
 export function Develop() {
@@ -304,6 +305,14 @@ export function Develop() {
           {sliderGroup(TONE_SLIDERS)}
           <div className="group-label">Presence</div>
           {sliderGroup(PRESENCE_SLIDERS)}
+        </Panel>
+        <Panel title="Profile" defaultOpen={false}>
+          <ProfilePanel
+            edits={photo.edits}
+            onChange={setEdits}
+            onCommit={commit}
+            onNotify={(message, kind) => dispatch({ type: 'notify', message, kind })}
+          />
         </Panel>
         <Panel title="Tone Curve">
           <CurveEditor

@@ -115,6 +115,7 @@ export function cloneEdits(e: EditState): EditState {
     colorGrade: cloneColorGrade(e.colorGrade),
     crop: e.crop ? { ...e.crop } : null,
     masks: e.masks.map(cloneMask),
+    profile: e.profile,
   }
 }
 
@@ -170,6 +171,7 @@ export function isDefaultEdits(e: EditState): boolean {
   const bands = [...e.hsl.hue, ...e.hsl.sat, ...e.hsl.lum]
   if (!bands.every((v) => v === 0)) return false
   if (e.masks.length > 0) return false
+  if (e.profile) return false
   return isDefaultColorGrade(e.colorGrade)
 }
 

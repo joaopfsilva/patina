@@ -26,6 +26,7 @@ void main() {
  */
 export const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
+precision highp sampler3D;
 
 out vec4 fragColor;
 
@@ -62,6 +63,11 @@ uniform float uHslHue[8];  // -1..1 each
 uniform float uHslSat[8];
 uniform float uHslLum[8];
 uniform float uBandHues[8];
+
+// --- Profile / film-sim 3D LUT (camera profile or creative look).
+uniform sampler3D uLut;
+uniform float uUseLut;     // 1.0 when a profile LUT is active
+uniform float uLutSize;    // LUT edge length (e.g. 33)
 
 // --- Color grading: per-region chroma tints (zero-luma) + luminance, plus blend/balance.
 uniform float uUseCG;
@@ -257,8 +263,16 @@ void main() {
   // when one is actually active, so a light-only edit keeps its float headroom.
   bool artistic = uContrast != 0.0 || uDehaze != 0.0 || uUseCurve > 0.5 ||
                   uUseHsl > 0.5 || uUseCG > 0.5 || uSaturation != 0.0 ||
-                  uVibrance != 0.0 || anyMask;
+                  uVibrance != 0.0 || uUseLut > 0.5 || anyMask;
   if (artistic) col = clamp(col, 0.0, 1.0);
+
+  // --- Profile / film-sim 3D LUT. Trilinear-sampled on the base-developed [0,1]
+  // color, before creative tone/color edits, so it acts like a camera profile.
+  // The half-texel scale/offset maps [0,1] onto LUT node centers.
+  if (uUseLut > 0.5) {
+    vec3 lc = col * ((uLutSize - 1.0) / uLutSize) + (0.5 / uLutSize);
+    col = texture(uLut, clamp(lc, 0.0, 1.0)).rgb;
+  }
 
   // --- Contrast: smooth S-curve toward midpoint.
   if (uContrast > 0.0) {

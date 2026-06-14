@@ -143,6 +143,11 @@ export.)
 4. **Highlights/shadows** recovery, **whites/blacks** endpoints (perceptual,
    left unclamped to preserve headroom; clamp happens only if an artistic stage
    below is active).
+4b. **Profile / film-sim 3D LUT** (`uLut`, a `TEXTURE_3D` sampled trilinearly)
+   on the base-developed `[0,1]` color, before the creative stages — so it acts
+   like a camera profile. Off (identity) by default; `.cube` LUTs imported via
+   the Profile panel (`lut.ts` parser → `lutStore`, referenced by
+   `EditState.profile`; callers pass `resolveLut(edits)` to `render`).
 5. **Contrast** (smooth S-curve).
 6. **Dehaze** (local contrast + saturation, veiling removal).
 7. **Tone curve** — baked to a 256×1 LUT texture (`curve.ts`), sampled per channel.
@@ -262,8 +267,10 @@ src/
     raw/decode.ts        # web decode routing (native/utif2/libraw-wasm)
     tiff.ts              # in-JS 16-bit RGB TIFF encoder (web export)
     exportImage.ts       # export orchestration: source → render → encode → save
+    lut.ts               # .cube 3D LUT parser (+ identity)
+    lutStore.ts          # loaded profile/film-sim LUTs (id → data), resolveLut(edits)
     userPresets.ts       # presets, .lrwpreset format, sanitizer
-  components/            # Develop, Library, PhotoCanvas, ExportDialog, overlays, panels
+  components/            # Develop, Library, PhotoCanvas, ExportDialog, ProfilePanel, panels
 src-tauri/
   src/lib.rs             # Tauri builder + decode_raw(_f16) / export_tiff_{open,write_tile,finalize}
   src/raw.rs             # libraw FFI: 8-bit jpeg proxy + 16-bit linear f16 decode
@@ -281,6 +288,8 @@ deploy/                  # web (VPS) Dockerfile / nginx / Caddy
   math is 16-bit float but the web source caps the available latitude.
 - Tiled *output* export is done (Phase 4); a **source > 16384 px** (giant
   panoramas) would still need tiled *source* — currently a clear error.
-- No camera **color profiles / film-sim LUTs** yet (neutral libraw color only).
+- **Profile / film-sim LUTs**: a 3D-LUT stage ships (import `.cube`, applied as a
+  profile). Deferred: bundled film-sims, **RAF makernote auto-select**, `.dcp`
+  profiles, non-unit LUT DOMAIN remap. LUTs are session-scoped (not persisted).
 - Catalog is **in-memory** (re-import after reload; presets persist).
 - Native imports carry no **EXIF** (web imports do, via libraw-wasm).

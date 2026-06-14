@@ -4,6 +4,7 @@ import { buildCurveLut, isIdentityCurve } from '../curve'
 import { HSL_BAND_HUES } from '../edits'
 import { halfToFloat } from '../color'
 import type { SourceImage } from '../imageStore'
+import { identityLut } from '../lut'
 import { FRAGMENT_SHADER, MAX_MASKS, VERTEX_SHADER } from './shaders'
 import { DISPLAY_FRAGMENT_SHADER, DISPLAY_VERTEX_SHADER } from './displayShader'
 
@@ -15,6 +16,8 @@ export interface RenderOptions {
   /** Tiled export: this tile's top-left pixel offset + the full output size. The
    *  tile's own pixel dimensions are the canvas size. Omitted = whole-image render. */
   tile?: { x0: number; y0: number; fullW: number; fullH: number }
+  /** Profile / film-sim 3D LUT to apply (uploaded + cached by `id`). */
+  lut?: { id: string; size: number; data: Float32Array } | null
 }
 
 /** Stats read back from the linear float framebuffer (headroom verification). */
@@ -72,6 +75,8 @@ export class GLRenderer {
   private textures = new Map<string, TexEntry>()
   private curveTex: WebGLTexture
   private curveKey = ''
+  private lut3dTex: WebGLTexture
+  private lutKey = ''
   private tick = 0
   // Offscreen linear float framebuffer (the develop-pass target).
   private fbo: WebGLFramebuffer | null = null
@@ -110,6 +115,7 @@ export class GLRenderer {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 
     this.curveTex = this.createLutTexture()
+    this.lut3dTex = this.createLut3dTexture()
   }
 
   private buildProgram(vsrc: string, fsrc: string): WebGLProgram {
@@ -191,6 +197,45 @@ export class GLRenderer {
       rgba[i * 4 + 3] = 255
     }
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+  }
+
+  /** A 3D LUT texture (profile/film-sim), trilinear-filtered. Starts as identity. */
+  private createLut3dTexture(): WebGLTexture {
+    const gl = this.gl
+    const tex = gl.createTexture()
+    if (!tex) throw new Error('Failed to create 3D LUT texture')
+    this.lut3dTex = tex
+    gl.bindTexture(gl.TEXTURE_3D, tex)
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    const id = identityLut(2)
+    this.uploadLut3d(id.size, id.data)
+    return tex
+  }
+
+  /** Upload a 3D LUT (RGB floats, red-fastest) as an `RGBA8` 3D texture. */
+  private uploadLut3d(size: number, data: Float32Array) {
+    const gl = this.gl
+    const n = size
+    const rgba = new Uint8Array(n * n * n * 4)
+    for (let i = 0; i < n * n * n; i++) {
+      rgba[i * 4] = Math.round(Math.min(1, Math.max(0, data[i * 3])) * 255)
+      rgba[i * 4 + 1] = Math.round(Math.min(1, Math.max(0, data[i * 3 + 1])) * 255)
+      rgba[i * 4 + 2] = Math.round(Math.min(1, Math.max(0, data[i * 3 + 2])) * 255)
+      rgba[i * 4 + 3] = 255
+    }
+    gl.bindTexture(gl.TEXTURE_3D, this.lut3dTex)
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, n, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+  }
+
+  /** Swap the active profile LUT (no-op if the same id is already uploaded). */
+  private setLut(id: string, size: number, data: Float32Array) {
+    if (id === this.lutKey) return
+    this.uploadLut3d(size, data)
+    this.lutKey = id
   }
 
   /** Upload (or fetch cached) texture for an image, keyed by photo id. */
@@ -296,6 +341,19 @@ export class GLRenderer {
       }
     }
     gl.uniform1i(this.loc('uCurve'), 1)
+
+    // Profile / film-sim 3D LUT on texture unit 2 (off for the Before view).
+    const activeLut = opts.before ? null : (opts.lut ?? null)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_3D, this.lut3dTex)
+    gl.uniform1i(this.loc('uLut'), 2)
+    if (activeLut) {
+      this.setLut(activeLut.id, activeLut.size, activeLut.data)
+      gl.uniform1f(this.loc('uUseLut'), 1)
+      gl.uniform1f(this.loc('uLutSize'), activeLut.size)
+    } else {
+      gl.uniform1f(this.loc('uUseLut'), 0)
+    }
 
     const crop = !opts.ignoreCrop && e.crop ? e.crop : { x: 0, y: 0, w: 1, h: 1 }
     gl.uniform4f(this.loc('uCrop'), crop.x, crop.y, crop.w, crop.h)
@@ -455,6 +513,7 @@ export class GLRenderer {
     if (this.fbo) gl.deleteFramebuffer(this.fbo)
     if (this.fboTex) gl.deleteTexture(this.fboTex)
     gl.deleteTexture(this.curveTex)
+    gl.deleteTexture(this.lut3dTex)
     gl.deleteProgram(this.program)
     gl.deleteProgram(this.displayProgram)
     gl.getExtension('WEBGL_lose_context')?.loseContext()
