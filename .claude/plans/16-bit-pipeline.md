@@ -254,6 +254,46 @@ after; keep it a toggleable stage with identity default.
 
 ---
 
+## Add-on — Preset & profile interop (import XMP, LUTs, profiles)
+
+**Goal:** let users bring looks in from other apps instead of being locked to
+our `.lrwpreset`. Today only `.lrwpreset`/`.json` import; **saving** a custom
+preset and applying it to other images already works (User Presets panel) — so
+imported presets just need to land in that same list.
+
+**Formats, by value/effort:**
+- **XMP — Lightroom/ACR presets & sidecars (primary ask).** XML, `crs:`
+  namespace. Map Adobe params → our `EditState` via a mapping table (exposure,
+  contrast, highlights/shadows/whites/blacks, clarity, dehaze, vibrance,
+  saturation, temp/tint, tone curve, HSL, split-toning/color-grade, sharpening,
+  NR, vignette, grain). Also handle `.xmp` **sidecars** (per-photo settings)
+  applied when importing the matching RAW.
+  - **Honest caveat (put in the UI):** Adobe's Process-2012 ranges/semantics
+    differ from ours and our render engine ≠ Adobe's, so an imported XMP is a
+    faithful **translation, not pixel-identical**. Local adjustments/masks use a
+    different model — skip or approximate in v1.
+- **.lrtemplate** (older Lightroom) — same idea, lower priority.
+- **.cube 3D LUTs** — apply via the profile/LUT stage above (portable, high
+  fidelity).
+- **.dcp camera profiles** — parse matrix + HueSatMap + tone curve into the
+  profile stage (high-fidelity color). Medium effort.
+- **.costyle** (Capture One styles) — XML, map like XMP, lower priority.
+
+**Approach:** a `parsePreset(file)` dispatcher routes by extension to a
+format adapter → produces a `Partial<EditState>` → run it through the **existing
+sanitizer** (`userPresets.ts`) → add to the user-preset list (reuses #3's
+save/apply flow). Keep mapping tables in one module with unit tests (sample
+XMP → expected `EditState`).
+
+**Files:** `src/lib/presets/xmp.ts` (+ `dcp.ts`, `cube.ts`), broaden the import
+`accept` filter in `Develop.tsx`, tests with sample files.
+
+**Acceptance:** importing a known Lightroom preset `.xmp` populates the sliders
+with the mapped values (unit test on the mapping); it appears in User Presets
+and applies to any photo; the UI labels imported looks as approximate.
+
+---
+
 ## Testing strategy (per phase)
 
 - **Headless (do always):** `cargo test` for Rust decode/encode/color math;

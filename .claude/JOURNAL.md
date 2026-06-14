@@ -9,6 +9,22 @@ understand the *reasoning* behind the code. Newest entries at the top.
 
 ---
 
+## 2026-06-14 — Preset/profile interop added to the plan
+
+**Gap found:** we only import our own `.lrwpreset`/`.json`. Saving a custom
+preset + applying it to other photos already works; choosing export format/
+quality is covered by the pipeline plan's Phase 3; but importing **XMP**
+(Lightroom) and other common formats was missing from both code and plan.
+
+**Decision:** add a preset/profile interop workstream to the plan — XMP
+(primary), `.lrtemplate`, `.cube` LUTs, `.dcp` profiles, `.costyle`. Map each
+to our `EditState` (or the profile/LUT stage) through the existing sanitizer so
+imports land in the normal user-preset list. **Honest caveat:** XMP import is a
+*value translation*, not Adobe-identical — different engine + Process-2012
+ranges; label imported looks as approximate in the UI.
+
+---
+
 ## 2026-06-14 — Path to true 16-bit / pro color (planned)
 
 **Decision:** commit to a **16-bit, linear-light WebGL2 float pipeline** for the
