@@ -2,6 +2,7 @@
 // native capabilities — file open/save via the dialog + fs plugins, and fast
 // native RAW decode (see `raw`).
 
+mod encode;
 mod raw;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -9,9 +10,18 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![decode_raw, decode_raw_f16])
+        .invoke_handler(tauri::generate_handler![decode_raw, decode_raw_f16, encode_tiff])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Pack a 16-bit RGB buffer (written to `in_path` by the frontend) into a 16-bit
+/// TIFF at `out_path`. Reading via a temp file keeps a 100+ MB payload off IPC.
+#[tauri::command]
+async fn encode_tiff(in_path: String, out_path: String, width: u32, height: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || encode::encode_tiff16_file(&in_path, &out_path, width, height))
+        .await
+        .map_err(|e| format!("encode task failed: {e}"))?
 }
 
 #[derive(serde::Serialize)]

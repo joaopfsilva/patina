@@ -1239,3 +1239,101 @@ input[type='range'].slider-input {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* --- Export dialog --- */
+.export-card {
+  width: 340px;
+}
+
+.export-formats {
+  display: flex;
+  gap: 6px;
+}
+
+.seg {
+  flex: 1;
+  background: #1e1e1e;
+  border: 1px solid #111;
+  color: #b4b4b4;
+  border-radius: 3px;
+  padding: 6px 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.seg:hover:not(:disabled) {
+  background: #2a2a2a;
+}
+
+.seg.active {
+  background: #38678f;
+  border-color: #234156;
+  color: #fff;
+}
+
+.seg:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.export-note {
+  color: var(--text-faint);
+  font-size: 11px;
+  margin-top: 6px;
+}
+
+.export-slider {
+  width: 100%;
+  accent-color: #38678f;
+  margin-top: 2px;
+}
+
+.quality-chips {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chip {
+  background: #1e1e1e;
+  border: 1px solid #111;
+  color: #b4b4b4;
+  border-radius: 10px;
+  padding: 3px 12px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.chip:hover:not(:disabled) {
+  background: #2a2a2a;
+}
+
+.chip.active {
+  background: #38678f;
+  border-color: #234156;
+  color: #fff;
+}
+
+.export-dims {
+  color: var(--text-dim);
+  font-size: 11.5px;
+  margin-top: 14px;
+}
+
+.export-progress {
+  margin-top: 12px;
+}
+
+.export-progress-fill {
+  animation: export-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes export-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}

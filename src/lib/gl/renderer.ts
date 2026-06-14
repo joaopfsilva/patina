@@ -405,30 +405,40 @@ export class GLRenderer {
   }
 
   /**
+   * Read the linear develop framebuffer back as raw RGBA half-float bit patterns
+   * (`Uint16Array`, length `w*h*4`, bottom-origin). This is the lossless 16-bit
+   * develop result — the export path applies the output transform to it, and the
+   * headroom test inspects it. Returns an empty array if no FBO exists yet.
+   */
+  readFboHalf(): { data: Uint16Array; width: number; height: number } {
+    const gl = this.gl
+    if (!this.fbo || this.fboW === 0) return { data: new Uint16Array(0), width: 0, height: 0 }
+    const w = this.fboW
+    const h = this.fboH
+    const data = new Uint16Array(w * h * 4)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.HALF_FLOAT, data)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    return { data, width: w, height: h }
+  }
+
+  /**
    * Read back the linear float framebuffer and report component range. Used by
    * the headroom test to confirm values > 1.0 survive in RGBA16F (in 8-bit they
    * would be clamped). Diagnostic only — not on the hot path.
    */
   fboStats(): FboStats {
-    const gl = this.gl
-    if (!this.fbo || this.fboW === 0) {
-      return { width: 0, height: 0, max: 0, min: 0, headroom: false }
-    }
-    const w = this.fboW
-    const h = this.fboH
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
-    const buf = new Uint16Array(w * h * 4)
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.HALF_FLOAT, buf)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    const { data, width, height } = this.readFboHalf()
     let max = -Infinity
     let min = Infinity
-    for (let i = 0; i < buf.length; i++) {
+    for (let i = 0; i < data.length; i++) {
       if (i % 4 === 3) continue // skip alpha
-      const v = halfToFloat(buf[i])
+      const v = halfToFloat(data[i])
       if (v > max) max = v
       if (v < min) min = v
     }
-    return { width: w, height: h, max, min, headroom: max > 1.0 }
+    if (!data.length) return { width: 0, height: 0, max: 0, min: 0, headroom: false }
+    return { width, height, max, min, headroom: max > 1.0 }
   }
 
   dispose() {

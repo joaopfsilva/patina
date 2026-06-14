@@ -1,7 +1,14 @@
 import type { EditState, Photo } from '../types'
+import { halfToFloat, linearToSrgb } from './color'
 import { defaultEdits } from './edits'
 import { GLRenderer } from './gl/renderer'
 import { getImage, type SourceImage } from './imageStore'
+
+/** Optional explicit output size (Instagram presets / resized export). */
+export interface TargetSize {
+  w: number
+  h: number
+}
 
 /**
  * A single shared offscreen WebGL renderer used for histograms, filmstrip
@@ -75,37 +82,85 @@ export function renderSourceThumbnail(source: SourceImage, maxEdge = 320): strin
   return url
 }
 
-/** Render at full resolution and return a JPEG blob for download. */
-export function exportJpeg(photo: Photo, edits: EditState): Promise<Blob | null> {
-  const r = getRenderer()
-  if (!ensureTexture(r, photo)) return Promise.resolve(null)
-  const { w, h } = croppedSize(photo, edits)
-  r.canvas.width = w
-  r.canvas.height = h
-  r.render(photo.id, edits)
-  return new Promise((resolve) => r.canvas.toBlob(resolve, 'image/jpeg', 0.92))
-}
-
 /**
- * Export using an explicitly supplied full-resolution source rather than the
- * cached (proxy) one — used for native RAW photos, whose edit image is a
- * downscaled proxy and whose full-res pixels are re-decoded only at export.
+ * Export to JPEG from an explicitly supplied full-resolution source rather than
+ * the cached (proxy) one — used for native RAW (re-decoded full-res) and for
+ * Instagram/resized output (`target` overrides the cropped-full dimensions).
  */
-export function exportFromSource(full: SourceImage, edits: EditState): Promise<Blob | null> {
+export function exportFromSource(
+  full: SourceImage,
+  edits: EditState,
+  quality = 0.92,
+  target?: TargetSize,
+): Promise<Blob | null> {
   const r = getRenderer()
   const key = '__export_full__'
   r.dropImage(key)
   r.setImage(key, full)
   const crop = edits.crop ?? { x: 0, y: 0, w: 1, h: 1 }
-  r.canvas.width = Math.max(1, Math.round(full.width * crop.w))
-  r.canvas.height = Math.max(1, Math.round(full.height * crop.h))
+  r.canvas.width = target ? target.w : Math.max(1, Math.round(full.width * crop.w))
+  r.canvas.height = target ? target.h : Math.max(1, Math.round(full.height * crop.h))
   r.render(key, edits)
   return new Promise((resolve) =>
     r.canvas.toBlob((blob) => {
       r.dropImage(key)
       resolve(blob)
-    }, 'image/jpeg', 0.92),
+    }, 'image/jpeg', quality),
   )
+}
+
+// f16-bits → 16-bit sRGB output LUT (linear FBO value → display-encoded u16).
+// Built once: the OETF is a pow(), so a per-pixel call would dominate a 100 MP
+// export; a 65536-entry lookup makes the readback conversion a memcpy-speed loop.
+let srgb16Lut: Uint16Array | null = null
+function getSrgb16Lut(): Uint16Array {
+  if (srgb16Lut) return srgb16Lut
+  const lut = new Uint16Array(65536)
+  for (let bits = 0; bits < 65536; bits++) {
+    const s = Math.min(1, Math.max(0, linearToSrgb(halfToFloat(bits))))
+    lut[bits] = Math.round(s * 65535)
+  }
+  srgb16Lut = lut
+  return lut
+}
+
+/**
+ * Render the develop result and return **16-bit sRGB RGB** data for TIFF export.
+ * The develop pass writes linear to the float FBO; we read it back as half-float
+ * and apply the output transform (linear → sRGB, 16-bit) via a LUT. Rows are
+ * flipped to top-origin so the encoded TIFF is upright.
+ */
+export function renderTiff16(
+  full: SourceImage,
+  edits: EditState,
+  target?: TargetSize,
+): { data: Uint16Array; width: number; height: number } {
+  const r = getRenderer()
+  const key = '__export_tiff__'
+  r.dropImage(key)
+  r.setImage(key, full)
+  const crop = edits.crop ?? { x: 0, y: 0, w: 1, h: 1 }
+  const w = target ? target.w : Math.max(1, Math.round(full.width * crop.w))
+  const h = target ? target.h : Math.max(1, Math.round(full.height * crop.h))
+  r.canvas.width = w
+  r.canvas.height = h
+  r.render(key, edits)
+  const { data: lin } = r.readFboHalf() // RGBA f16, bottom-origin
+  const lut = getSrgb16Lut()
+  const out = new Uint16Array(w * h * 3)
+  for (let y = 0; y < h; y++) {
+    const srcRow = (h - 1 - y) * w * 4 // flip to top-origin
+    const dstRow = y * w * 3
+    for (let x = 0; x < w; x++) {
+      const s = srcRow + x * 4
+      const d = dstRow + x * 3
+      out[d] = lut[lin[s]]
+      out[d + 1] = lut[lin[s + 1]]
+      out[d + 2] = lut[lin[s + 2]]
+    }
+  }
+  r.dropImage(key)
+  return { data: out, width: w, height: h }
 }
 
 export function downloadBlob(blob: Blob, filename: string) {

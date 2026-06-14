@@ -9,6 +9,61 @@ understand the *reasoning* behind the code. Newest entries at the top.
 
 ---
 
+## 2026-06-14 — Phase 3: export dialog (JPEG quality / 16-bit TIFF / Instagram)
+
+**Decision:** a real export UI (`ExportDialog`) + an orchestration module
+(`lib/exportImage.ts`, `runExport`) that resolves the full-res source once
+(native re-decode f16 / web bitmap) and routes by format. The **same develop
+shader** feeds every format — preview ≡ export, no second develop path.
+
+**16-bit TIFF — getting 16-bit out of the GPU.** The develop pass writes *linear*
+to the `RGBA16F` FBO. For TIFF I read it back as half-float (`readFboHalf`) and
+apply the output transform (linear → sRGB, 16-bit). The OETF is a `pow()`, so a
+per-pixel call would dominate a 100 MP export — instead a **65536-entry LUT keyed
+by the f16 bit pattern** turns the readback into a memcpy-speed loop (build cost:
+65536 `pow`s, once). Rows are flipped to top-origin (the FBO is bottom-origin).
+
+**Two TIFF encoders, by platform — deliberate, not duplication for its own sake:**
+- **Web** (`lib/tiff.ts`): the 16-bit data is already a `Uint16Array` in JS, so a
+  ~60-line baseline TIFF writer packs it into a Blob directly — no codec, no Rust,
+  and it's the path the browser preview can actually verify.
+- **Native** (`encode.rs` + `encode_tiff` command): the buffer is staged to a temp
+  file and the `image` crate writes the TIFF. Keeps a 100+ MB payload off IPC and
+  is the encoder the **Phase 4 tiled exporter** will stream tiles into.
+Both are tested (vitest round-trips the JS container; `cargo test` round-trips the
+Rust encoder at full 16-bit depth), so they can't silently diverge.
+
+**JPEG / Instagram** stay on the browser `canvas.toBlob('image/jpeg', q)` (after
+the display pass), which is the right tool and keeps the 8-bit path simple.
+Instagram center-crops to the chosen aspect (composing the IG sub-crop onto the
+user's edit crop) or fits the long edge to 1080.
+
+**Gotchas:**
+- **TIFF row order.** The float FBO is bottom-origin (GL); TIFF is top-origin.
+  Flip when packing or the file is upside-down.
+- **fs scope for the native temp.** The 16-bit staging file is written *beside* the
+  chosen output path (covered by the `$HOME`/`/Volumes` write scope), so I widened
+  `fs:allow-remove` to match. Avoids `$TEMP` symlink/scope guesswork.
+- **⌘E** now opens the dialog (was a direct one-shot JPEG export).
+
+**Verification (headless — strong):**
+- `cargo test`: `encode_tiff` round-trips a known 16-bit buffer **exactly** (decode
+  back, compare all samples) — proves real 16-bit, not 8-bit upscaled.
+- `vitest`: the JS TIFF encoder round-trips (parse header + samples back).
+- `preview_eval`: an f16 linear gradient through `renderTiff16` yields **600
+  distinct 16-bit levels** (8-bit caps at 256), a valid `II,42` TIFF container;
+  JPEG q=0.5 vs 0.95 scales file size; Instagram presets are *exactly* 1080 on the
+  long edge (1080², 1080×1350, 1080×566, fit 1080×810). The dialog opens from the
+  real Export button, switches formats, and shows live output dims + the right
+  controls per format. `typecheck` + 70 vitest + web `build` green.
+
+**Needs manual confirmation (native GUI):** `pnpm tauri:dev`, export a 16-bit TIFF
+of a real RAF and open it in Photoshop/Preview (full res, 16-bit, correct color);
+confirm the native Save dialog + `encode_tiff` temp-file round-trip. The encoder
+is cargo-tested; only the live Tauri save/IPC path is unverified.
+
+---
+
 ## 2026-06-14 — Phase 2: 16-bit native decode + lossless f16 transport
 
 **Decision:** native RAW now decodes to **16-bit scene-linear** and reaches the

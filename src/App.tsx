@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Develop } from './components/Develop'
+import { ExportDialog } from './components/ExportDialog'
 import { Filmstrip } from './components/Filmstrip'
 import { ImportProgressToast } from './components/ImportProgressToast'
 import { Library } from './components/Library'
 import { TopBar } from './components/TopBar'
+import { runExport, type ExportSettings } from './lib/exportImage'
 import { buildProxyPhoto, importFiles, loadSamplePhotos } from './lib/importer'
 import type { ImportProgress } from './lib/importProgress'
 import type { Photo } from './types'
-import { downloadBlob, exportFromSource, exportJpeg } from './lib/offscreen'
 import { saveUserPresets } from './lib/userPresets'
 import {
   basename,
@@ -16,7 +17,6 @@ import {
   isTauri,
   pickImportPaths,
   readNativeFileAsFile,
-  saveExport,
 } from './platform'
 import { AppProvider, filterPhotos, useApp } from './state/store'
 
@@ -33,6 +33,7 @@ function Shell() {
   const dragDepth = useRef(0)
   const [dragging, setDragging] = useState(false)
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null)
+  const [showExport, setShowExport] = useState(false)
 
   const photos = filterPhotos(state.photos, state.filter)
   const selected = state.photos.find((p) => p.id === state.selectedId) ?? null
@@ -56,26 +57,22 @@ function Shell() {
     return () => clearTimeout(timer)
   }, [state.notice, dispatch])
 
-  const handleExport = useCallback(async () => {
-    if (!selected) return
-    // Native RAW photos edit a proxy, so re-decode the full resolution for export.
-    let blob: Blob | null
-    if (isTauri() && selected.source) {
-      const full = await decodeRawNative(selected.source.path, 0)
-      blob = await exportFromSource(full.source, selected.edits)
-    } else {
-      blob = await exportJpeg(selected, selected.edits)
-    }
-    if (!blob) return
-    const filename = `${selected.name.replace(/\.[^.]+$/, '')}_edited.jpg`
-    // Native build: offer a real Save dialog. Web: trigger a download.
-    const savedNatively = await saveExport(blob, filename)
-    if (savedNatively) {
-      dispatch({ type: 'notify', message: `Exported ${filename}` })
-    } else {
-      downloadBlob(blob, filename)
-    }
-  }, [selected, dispatch])
+  const handleExport = useCallback(
+    async (settings: ExportSettings) => {
+      if (!selected) return
+      try {
+        const { filename, savedNatively } = await runExport(selected, selected.edits, settings)
+        dispatch({
+          type: 'notify',
+          message: `${savedNatively ? 'Exported' : 'Downloaded'} ${filename}`,
+        })
+      } catch (err) {
+        console.warn('Export failed', err)
+        dispatch({ type: 'notify', message: 'Export failed', kind: 'error' })
+      }
+    },
+    [selected, dispatch],
+  )
 
   const handleImport = useCallback(
     async (files: FileList | File[] | null) => {
@@ -180,7 +177,7 @@ function Shell() {
       }
       if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault()
-        void handleExport()
+        if (selected) setShowExport(true)
         return
       }
       if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
@@ -237,7 +234,7 @@ function Shell() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state, dispatch, photos, handleExport])
+  }, [state, dispatch, photos, selected])
 
   return (
     <div
@@ -259,7 +256,7 @@ function Shell() {
         void handleImport(e.dataTransfer.files)
       }}
     >
-      <TopBar onImport={() => void triggerImport()} onExport={() => void handleExport()} />
+      <TopBar onImport={() => void triggerImport()} onExport={() => selected && setShowExport(true)} />
       {state.module === 'library' ? <Library /> : <Develop />}
       <Filmstrip
         photos={photos}
@@ -282,6 +279,9 @@ function Shell() {
         }}
       />
       {dragging && <div className="drop-overlay">Drop photos to import</div>}
+      {showExport && selected && (
+        <ExportDialog photo={selected} onClose={() => setShowExport(false)} onExport={handleExport} />
+      )}
       <div className="toast-stack">
         {importProgress && importProgress.done < importProgress.total && (
           <ImportProgressToast progress={importProgress} />

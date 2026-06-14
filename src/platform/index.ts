@@ -48,20 +48,57 @@ export async function readNativeFileAsFile(path: string): Promise<File> {
   return new File([bytes], basename(path))
 }
 
+interface SaveFilter {
+  name: string
+  extensions: string[]
+}
+
 /**
  * Save an exported blob through the native Save dialog. Returns false on the web
  * so the caller falls back to a browser download.
  */
-export async function saveExport(blob: Blob, suggestedName: string): Promise<boolean> {
+export async function saveExport(
+  blob: Blob,
+  suggestedName: string,
+  filters: SaveFilter[] = [{ name: 'JPEG image', extensions: ['jpg', 'jpeg'] }],
+): Promise<boolean> {
   if (!isTauri()) return false
   const { save } = await import('@tauri-apps/plugin-dialog')
   const { writeFile } = await import('@tauri-apps/plugin-fs')
-  const path = await save({
-    defaultPath: suggestedName,
-    filters: [{ name: 'JPEG image', extensions: ['jpg', 'jpeg'] }],
-  })
+  const path = await save({ defaultPath: suggestedName, filters })
   if (!path) return false
   await writeFile(path, new Uint8Array(await blob.arrayBuffer()))
+  return true
+}
+
+/**
+ * Save a 16-bit RGB buffer as a TIFF via the native encoder (Tauri only). The
+ * raw buffer is staged to a sibling temp file (kept off IPC), Rust packs it into
+ * a TIFF at the chosen path, then the staging file is removed. Returns false on
+ * the web (caller uses the in-JS TIFF encoder + download instead).
+ */
+export async function saveTiffNative(
+  data: Uint16Array,
+  width: number,
+  height: number,
+  suggestedName: string,
+): Promise<boolean> {
+  if (!isTauri()) return false
+  const { save } = await import('@tauri-apps/plugin-dialog')
+  const outPath = await save({
+    defaultPath: suggestedName,
+    filters: [{ name: 'TIFF image', extensions: ['tif', 'tiff'] }],
+  })
+  if (!outPath) return false
+  const { writeFile, remove } = await import('@tauri-apps/plugin-fs')
+  const { invoke } = await import('@tauri-apps/api/core')
+  const tmpPath = `${outPath}.lr16tmp`
+  await writeFile(tmpPath, new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+  try {
+    await invoke('encode_tiff', { inPath: tmpPath, outPath, width, height })
+  } finally {
+    await remove(tmpPath).catch(() => {})
+  }
   return true
 }
 

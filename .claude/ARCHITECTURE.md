@@ -21,7 +21,7 @@ native decode + lossless transport, pro export, tiling) are in
 | Web RAW/TIFF decode | `libraw-wasm` (RAW, in a Web Worker), `utif2` (TIFF) |
 | Native shell | **Tauri 2** (Rust) — `src-tauri/` |
 | Native RAW decode | `libraw-rs-sys` (vendors + statically compiles libraw 0.20.1); **16-bit linear** output → `half` crate f16 transport |
-| Native image encode | `image` crate (JPEG; TIFF planned) |
+| Native image encode | `image` crate (JPEG + **16-bit TIFF**); web TIFF via in-JS `lib/tiff.ts` |
 | State | single `useReducer` store (`src/state/store.tsx`) |
 | Persistence | user presets in `localStorage`; catalog is in-memory only |
 
@@ -176,26 +176,37 @@ stays an 8-bit display histogram for now.
 
 ## 5. Export — what happens when an image goes out
 
-### Web (`exportJpeg` in `offscreen.ts`)
-1. Ensure the full-res `ImageBitmap` is uploaded (from `imageStore`).
-2. Size the offscreen canvas to the **cropped full** dimensions.
-3. Render the edits, `canvas.toBlob('image/jpeg', 0.92)`.
-4. `downloadBlob` triggers a browser download.
+The **Export dialog** (`ExportDialog.tsx`, opened from the TopBar or ⌘E) picks
+format + options; `runExport` (`lib/exportImage.ts`) orchestrates render → encode
+→ save. The **source** is resolved once: native re-decodes the RAW at full
+resolution (16-bit f16), web uses the full image from `imageStore`. The same
+develop shader feeds every format (one pipeline, preview ≡ export).
 
-### Native RAW (`handleExport` in `App.tsx` → `exportFromSource`)
-1. `decodeRawNative(path, 0)` re-decodes the **full resolution** (full demosaic)
-   to **16-bit linear f16** via the same temp-file transport as import.
-2. `exportFromSource(source, edits)` uploads the f16 source under a temp key,
-   renders at cropped full size, `toBlob('image/jpeg', 0.92)`.
-3. `saveExport(blob, name)` writes via the native **Save** dialog (else
-   `downloadBlob`).
+### Formats (`lib/offscreen.ts` render helpers)
+- **JPEG** — `exportFromSource(source, edits, quality)` renders develop→display
+  to the 8-bit canvas and `toBlob('image/jpeg', quality)`. Quality slider
+  (High ≈ 0.92, Medium ≈ 0.80).
+- **16-bit TIFF** (the pro deliverable) — `renderTiff16` renders the develop pass,
+  reads the **linear `RGBA16F` FBO** back as half-float (`renderer.readFboHalf`),
+  applies the output transform (linear → sRGB, 16-bit) via a cached 65536-entry
+  LUT, and flips to top-origin. **Native:** the buffer is staged to a temp file
+  and the Rust `encode_tiff` command (`src-tauri/src/encode.rs`, via the `image`
+  crate) writes the TIFF (keeps a 100+ MB payload off IPC). **Web:** `lib/tiff.ts`
+  packs a baseline 16-bit TIFF Blob in-JS (the data is already client-side).
+- **Instagram** — `instagramTarget` center-crops to the chosen aspect (1:1
+  1080², 4:5 1080×1350, 1.91:1 1080×566) or fits the long edge to 1080, then
+  exports sRGB JPEG. IG re-compresses larger uploads, so 1080 minimizes its own
+  degradation.
 
-### Encoding notes (current)
-- Output is **JPEG quality 0.92**, **8-bit**, sRGB. (Phase 3 adds 16-bit TIFF +
-  a quality/format dialog.)
-- ✅ **Native export no longer double-encodes JPEG.** The libraw → GPU transport
-  is now lossless 16-bit f16 (Phase 2); only the final JPEG encode is lossy, and
-  only because JPEG is. A 16-bit TIFF export (Phase 3) will be lossless end-to-end.
+### Save
+`saveExport(blob, name, filters)` writes via the native Save dialog (Tauri) or a
+browser download; `saveTiffNative` does the temp-file + `encode_tiff` dance.
+
+### Encoding notes
+- ✅ **No double-encode.** libraw → GPU is lossless 16-bit f16 (Phase 2); TIFF is
+  lossless end-to-end (16-bit), JPEG is lossy only because JPEG is.
+- Single-FBO export is bounded by the 16384 px texture limit; **tiling (Phase 4)**
+  lifts that.
 
 ---
 
@@ -229,11 +240,14 @@ src/
     offscreen.ts         # shared offscreen renderer: histogram/thumb/export
     importer.ts          # File/proxy → Photo
     raw/decode.ts        # web decode routing (native/utif2/libraw-wasm)
+    tiff.ts              # in-JS 16-bit RGB TIFF encoder (web export)
+    exportImage.ts       # export orchestration: source → render → encode → save
     userPresets.ts       # presets, .lrwpreset format, sanitizer
-  components/            # Develop, Library, PhotoCanvas, overlays, panels
+  components/            # Develop, Library, PhotoCanvas, ExportDialog, overlays, panels
 src-tauri/
-  src/lib.rs             # Tauri builder + decode_raw (jpeg) / decode_raw_f16 (16-bit) commands
+  src/lib.rs             # Tauri builder + decode_raw / decode_raw_f16 / encode_tiff commands
   src/raw.rs             # libraw FFI: 8-bit jpeg proxy + 16-bit linear f16 decode
+  src/encode.rs          # 16-bit RGB TIFF encoder (image crate)
 deploy/                  # web (VPS) Dockerfile / nginx / Caddy
 .claude/                 # JOURNAL, ARCHITECTURE, plans, v2
 ```
@@ -245,8 +259,7 @@ deploy/                  # web (VPS) Dockerfile / nginx / Caddy
   transport → `RGBA16F` → float pipeline), with real highlight/shadow latitude.
   **Web** imports are still **8-bit sRGB** (browser/`libraw-wasm` decode) — the
   math is 16-bit float but the web source caps the available latitude.
-- No **TIFF / 16-bit** *output* yet (export is still 8-bit JPEG q92); Phase 3.
-- No **tiling** → export bounded by the 16384 px GPU texture limit.
+- No **tiling** → export bounded by the 16384 px GPU texture limit (Phase 4).
 - No camera **color profiles / film-sim LUTs** yet (neutral libraw color only).
 - Catalog is **in-memory** (re-import after reload; presets persist).
 - Native imports carry no **EXIF** (web imports do, via libraw-wasm).

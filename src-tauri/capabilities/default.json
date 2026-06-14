@@ -17,7 +17,7 @@
     },
     {
       "identifier": "fs:allow-remove",
-      "allow": [{ "path": "/private/**" }, { "path": "$TEMP/**" }]
+      "allow": [{ "path": "$HOME/**" }, { "path": "/Volumes/**" }, { "path": "/private/**" }, { "path": "$TEMP/**" }]
     }
   ]
 }
