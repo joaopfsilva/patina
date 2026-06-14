@@ -242,6 +242,14 @@ streaming TIFF assembly.
 - **`.lrwpreset`** share format = versioned JSON `{ format, version, presets[] }`.
   Import is **sanitized**: unknown keys dropped, numbers clamped to slider
   ranges, curve/HSL/colorGrade shapes validated, `crop` never imported.
+- **Interop:** `parsePreset(filename, text)` (`lib/presets/`) routes by extension —
+  **XMP** (Lightroom/ACR) → `xmp.ts` maps Adobe `crs:` params (exposure, contrast,
+  highlights…blacks, clarity/dehaze/vibrance/sat, temp/tint, tone curve, HSL,
+  color-grade/split-toning, sharpening, NR, vignette, grain) to a raw object →
+  the **same sanitizer**. It's a *value translation, not pixel-identical* (Adobe's
+  Process-2012 ranges + a different engine); the UI labels imported XMP as
+  approximate, and local adjustments/masks are skipped. `.cube` LUTs ride the
+  profile stage (§4). Otherwise → the native `.lrwpreset`/`.json` parser.
 - Copy/paste settings between photos via the store clipboard.
 
 ---
@@ -269,7 +277,9 @@ src/
     exportImage.ts       # export orchestration: source → render → encode → save
     lut.ts               # .cube 3D LUT parser (+ identity)
     lutStore.ts          # loaded profile/film-sim LUTs (id → data), resolveLut(edits)
-    userPresets.ts       # presets, .lrwpreset format, sanitizer
+    presets/xmp.ts       # Lightroom/ACR XMP → EditState mapping (approximate)
+    presets/index.ts     # parsePreset() dispatcher (xmp / .lrwpreset)
+    userPresets.ts       # presets, .lrwpreset format, sanitizer (reused by xmp)
   components/            # Develop, Library, PhotoCanvas, ExportDialog, ProfilePanel, panels
 src-tauri/
   src/lib.rs             # Tauri builder + decode_raw(_f16) / export_tiff_{open,write_tile,finalize}
@@ -291,5 +301,8 @@ deploy/                  # web (VPS) Dockerfile / nginx / Caddy
 - **Profile / film-sim LUTs**: a 3D-LUT stage ships (import `.cube`, applied as a
   profile). Deferred: bundled film-sims, **RAF makernote auto-select**, `.dcp`
   profiles, non-unit LUT DOMAIN remap. LUTs are session-scoped (not persisted).
+- **Preset interop**: XMP (Lightroom/ACR) import ships (approximate). Deferred:
+  `.lrtemplate`, Capture One `.costyle`, `.dcp`, and XMP **sidecar** auto-apply on
+  RAW import (the sidecar parser exists; matching it to the imported file is TODO).
 - Catalog is **in-memory** (re-import after reload; presets persist).
 - Native imports carry no **EXIF** (web imports do, via libraw-wasm).

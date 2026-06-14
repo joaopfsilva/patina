@@ -9,6 +9,46 @@ understand the *reasoning* behind the code. Newest entries at the top.
 
 ---
 
+## 2026-06-14 — Add-on: preset interop (Lightroom/ACR XMP import)
+
+**Decision:** `parsePreset(filename, text)` (`lib/presets/`) routes by extension;
+`xmp.ts` maps Adobe `crs:` params → a raw settings object, then reuses the
+**existing `sanitizeSettings`** (clamps to our slider ranges, validates curve/
+HSL/color-grade). So XMP imports land in the normal User Presets list and apply
+to any photo through the same path as `.lrwpreset`.
+
+**Why regex, not DOM:** the mapping is unit-tested, and vitest runs in the **node**
+environment where `DOMParser` isn't available (and adding jsdom is a dependency I
+didn't want). XMP stores `crs:` values as *either* element attributes *or* child
+elements, so a small regex reader handles both forms; the tone-curve `rdf:Seq` is
+matched separately. Runs identically in node + browser.
+
+**Mapping notes (honest):**
+- 1:1 where ranges already match (-100..100): contrast/highlights/shadows/whites/
+  blacks/clarity/dehaze/vibrance/saturation/tint, sharpening, NR, vignette, grain;
+  exposure is stops both sides. **Adobe's 8 HSL bands are exactly ours**
+  (Red…Magenta) → direct. Color grading hue 0..360 / sat 0..100 → direct (falls
+  back to legacy split-toning).
+- **Temperature is the fuzzy one:** a preset may store absolute Kelvin (≫100) or an
+  incremental -100..100. Kelvin → our temp is a rough linear map (≈6500 K neutral).
+  Flagged in the honest caveat.
+- It's a **translation, not a port** — Adobe's Process-2012 semantics + a different
+  render engine mean it won't be pixel-identical. The UI labels imported XMP
+  "approximate"; local adjustments/masks are skipped (different model).
+
+**Verification:** `vitest` (7 tests) maps a representative XMP (attribute form +
+element-form tone curve + HSL + color grade) and checks the dispatcher routes
+`.xmp` vs `.lrwpreset`. `preview_eval` end-to-end: a strong XMP (+1.5 EV, sat
+-100) parsed → applied → rendered turned source (180,90,60) into a brighter grey
+(168,168,168) — the look really applies. `typecheck` + 82 vitest + web `build`
+green.
+
+**Deferred:** `.lrtemplate`, Capture One `.costyle`, `.dcp` profiles, and XMP
+**sidecar** auto-apply on RAW import (the parser handles sidecar content; wiring
+it to the matching imported file is the remaining piece).
+
+---
+
 ## 2026-06-14 — Add-on: profile / film-sim 3D-LUT stage
 
 **Decision:** added a WebGL2 `TEXTURE_3D` LUT stage to the develop shader for

@@ -15,12 +15,12 @@ import { downloadBlob, renderThumbnail } from '../lib/offscreen'
 import {
   PRESET_FILE_EXTENSION,
   newPresetId,
-  parsePresetFile,
   presetFileName,
   serializePresets,
   settingsFromEdits,
   uniquePresetName,
 } from '../lib/userPresets'
+import { parsePreset } from '../lib/presets'
 import { ColorGradePanel } from './ColorGradePanel'
 import { CreatePresetDialog } from './CreatePresetDialog'
 import { CurveEditor } from './CurveEditor'
@@ -55,10 +55,11 @@ export function Develop() {
     if (!files || files.length === 0) return
     const taken = new Set(state.userPresets.map((p) => p.name))
     let added = 0
+    let approximate = false
     const failed: string[] = []
     for (const file of files) {
       try {
-        const presets = parsePresetFile(await file.text())
+        const presets = parsePreset(file.name, await file.text())
         if (presets.length === 0) {
           failed.push(file.name)
           continue
@@ -66,7 +67,8 @@ export function Develop() {
         for (const preset of presets) {
           const name = uniquePresetName(taken, preset.name)
           taken.add(name)
-          dispatch({ type: 'addUserPreset', preset: { ...preset, name } })
+          if (preset.approximate) approximate = true
+          dispatch({ type: 'addUserPreset', preset: { id: newPresetId(), name, settings: preset.settings } })
           added++
         }
       } catch {
@@ -74,7 +76,8 @@ export function Develop() {
       }
     }
     if (added > 0) {
-      dispatch({ type: 'notify', message: `Imported ${added} preset${added === 1 ? '' : 's'}` })
+      const note = approximate ? ' — XMP looks are an approximate translation' : ''
+      dispatch({ type: 'notify', message: `Imported ${added} preset${added === 1 ? '' : 's'}${note}` })
     }
     if (failed.length > 0) {
       dispatch({
@@ -159,7 +162,7 @@ export function Develop() {
               </button>
               <button
                 className="panel-add panel-import"
-                title={`Import presets from ${PRESET_FILE_EXTENSION} files`}
+                title={`Import presets from ${PRESET_FILE_EXTENSION} or Lightroom .xmp files`}
                 onClick={() => presetFileRef.current?.click()}
               >
                 Import…
@@ -210,7 +213,7 @@ export function Develop() {
           <input
             ref={presetFileRef}
             type="file"
-            accept={`${PRESET_FILE_EXTENSION},.json,application/json`}
+            accept={`${PRESET_FILE_EXTENSION},.json,.xmp,application/json`}
             multiple
             hidden
             onChange={(e) => {
