@@ -149,3 +149,14 @@ test RAW import without your own files.
 - Masks are stored in cropped-display coordinates, so re-cropping a photo
   shifts existing masks.
 - Catalog is in-memory: re-import after a page reload (presets do persist).
+
+## License
+
+[MIT](LICENSE) © 2026 João Silva — free to use, modify, and distribute,
+including commercially; just keep the copyright notice.
+
+Third-party components keep their own licenses. Notably, the native build
+statically links **LibRaw** (LGPL-2.1 / CDDL-1.0), so if you redistribute the
+compiled `.app` / `.dmg` you must also honor LibRaw's terms (e.g. make its source
+available / allow relinking). The web and JS dependencies (React, Tauri,
+libraw-wasm, UTIF, …) are MIT/Apache-permissive.
