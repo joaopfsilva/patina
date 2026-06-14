@@ -9,6 +9,71 @@ understand the *reasoning* behind the code. Newest entries at the top.
 
 ---
 
+## 2026-06-14 — Phase 1: float / linear pipeline core (WebGL2 + RGBA16F)
+
+**Decision:** converted the renderer from WebGL1 single-pass to **WebGL2
+two-pass**: a develop shader renders the stage chain into an offscreen
+**`RGBA16F`** framebuffer in **linear light**, then a tiny display shader applies
+the sRGB OETF to the 8-bit canvas. Dropped WebGL1 entirely (clear "WebGL2
+required" throw) rather than maintain two paths. The sRGB transfer functions now
+live once in `src/lib/color.ts` (real IEC piecewise EOTF/OETF) and are exported
+both as TS (unit-tested) and as a GLSL string injected into both shaders — one
+source of truth, replacing the old `col*col`/`sqrt` gamma-2.0 approximation.
+
+**The ordering question (the crux), and how I resolved the tension between "no
+visible regression" and "correct linear math":**
+- Light-like ops (WB, exposure) run in **true linear**; artistic ops (contrast,
+  curve, HSL, grade, saturation, masks) stay in the **perceptual sRGB carrier**,
+  like Lightroom/C1. Highlights/shadows/whites/blacks act on the perceptual
+  carrier but I **removed the unconditional `clamp(col,0,1)`** that used to sit
+  after them.
+- **Key insight that makes regression near-zero:** `linearToSrgb∘srgbToLinear` is
+  the identity, so an **unedited photo is pixel-identical** to the old pipeline
+  (verified: 128→128, 250→250, 255→255; old-vs-new mean diff = 0.00). Only
+  exposure/WB-pushed edits shift, and only by ~1%, in the *more correct*
+  true-sRGB direction (Bright & Airy mean Δ ≤ 2.1/255).
+- **Headroom mechanism:** clamp to [0,1] only when a display-referred artistic
+  stage is *actually active* (it needs bounded input); a light-only edit flows
+  unclamped into the float FBO. Headroom test confirmed: +3 EV → FBO max **7.996**
+  (8-bit would clamp to 1.0); +3 EV then highlights −100 → **1.254** (smooth
+  recovery, data not destroyed).
+
+**Bottleneck / gotcha — the display-pass vertical flip:** the develop pass's
+`vUv` bakes in a top-left-origin flip meant for sampling the *source* image. The
+display pass must **not** reuse it to resample the FBO (that double-flips and
+mirrors the image). Fix: the display vertex shader samples in raw framebuffer
+coords (`aPos*0.5+0.5`), so screen pixel P reads FBO pixel P. Net orientation is
+identical to the old single-pass output (the offscreen export/thumbnail callers
+needed no change).
+
+**Alternatives weighed:**
+- *FBO stores perceptual sRGB* (trivial display pass) vs *FBO stores linear*
+  (display applies OETF). Chose **linear FBO** — Phase 3 export reads it back and
+  applies the output transform, so this keeps preview≡export with one shader.
+- *Move highlights/shadows into linear too* (plan's literal suggestion) vs *keep
+  them perceptual*. Kept **perceptual** to preserve the tuned look (thresholds
+  were calibrated in perceptual luma); they still benefit from the removed clamp
+  + float precision. Documented the ordering in ARCHITECTURE.md §4 as required.
+
+**Verification:** `preview_eval` against the real renderer — WebGL2 context +
+`EXT_color_buffer_float` present, `gl.getError()` clean (0), `RGBA16F` FBO
+readback proves >1.0 survives (an 8-bit buffer can't). Live develop view renders
+the samples correctly and applies presets. `pnpm typecheck` + 68 vitest tests +
+web `pnpm build` all green. The native Tauri GUI was **not** driven (can't be
+headless) — see the manual-launch checklist note below.
+
+**Needs manual confirmation (native GUI):** `pnpm tauri:dev`, import a RAF,
+confirm WKWebView gives a WebGL2 context with the float extension and the preview
+matches the web preview. (Web/Chromium is proven; WKWebView is the remaining
+unknown until Phase 2's manual check.)
+
+**Red herring for future readers:** during stash/reload churn the Vite dev
+console showed `does not provide an export named 'pickImportFiles'` — a **stale
+HMR ghost** (timestamp decoded to the *previous day*; the symbol exists nowhere
+in the tree; `pnpm build` is clean). Not a real error.
+
+---
+
 ## 2026-06-14 — Preset/profile interop added to the plan
 
 **Gap found:** we only import our own `.lrwpreset`/`.json`. Saving a custom

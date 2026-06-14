@@ -1,8 +1,10 @@
+import { GLSL_SRGB } from '../color'
+
 export const MAX_MASKS = 8
 
-export const VERTEX_SHADER = `
-attribute vec2 aPos;
-varying vec2 vUv;
+export const VERTEX_SHADER = `#version 300 es
+in vec2 aPos;
+out vec2 vUv;
 
 void main() {
   // Map clip space to top-left-origin UV space so image math matches CSS/canvas coords.
@@ -11,10 +13,23 @@ void main() {
 }
 `
 
-export const FRAGMENT_SHADER = `
+/**
+ * Develop pass. Runs the full stage chain and writes a **linear-light** color to
+ * the RGBA16F framebuffer (the display pass applies the sRGB OETF). Light-like
+ * operations (white balance, exposure) run in true linear via the sRGB EOTF;
+ * artistic operations (contrast, curve, HSL, grade, saturation) stay in the
+ * perceptual sRGB-encoded carrier, matching Lightroom/C1. See ARCHITECTURE.md §4.
+ *
+ * Headroom: values above 1.0 are intentionally **not** clamped in the light /
+ * recovery stages, so the float buffer preserves blown-but-recoverable
+ * highlights. We only clamp to [0,1] when a display-referred artistic stage is
+ * actually active (it needs bounded input), and on final output to the screen.
+ */
+export const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
-varying vec2 vUv;
+in vec2 vUv;
+out vec4 fragColor;
 
 uniform sampler2D uImage;
 uniform sampler2D uCurve;
@@ -71,8 +86,10 @@ uniform vec4 uMaskWB[8];       // temp, tint, _, _
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
+${GLSL_SRGB}
+
 vec3 sampleImg(vec2 uv) {
-  return texture2D(uImage, uCrop.xy + uv * uCrop.zw).rgb;
+  return texture(uImage, uCrop.xy + uv * uCrop.zw).rgb;
 }
 
 vec3 rgb2hsv(vec3 c) {
@@ -119,12 +136,13 @@ vec3 applyLocal(vec3 col, vec4 tone, vec4 tone2, vec2 wb, float clarityDetail) {
   float midW = clamp(1.0 - abs(l0 - 0.5) * 1.6, 0.0, 1.0);
   c += clarityDetail * clarity * 0.9 * midW;
 
-  vec3 lin = c * c;
+  // White balance + exposure in true linear light (same as the global path).
+  vec3 lin = srgbToLinear(c);
   lin.r *= 1.0 + wb.x * 0.5;
   lin.b *= 1.0 - wb.x * 0.5;
   lin.g *= 1.0 - wb.y * 0.25;
   lin *= exp2(exposure);
-  c = sqrt(max(lin, 0.0));
+  c = linearToSrgb(lin);
 
   float lum = dot(c, LUMA);
   c *= 1.0 + highlights * smoothstep(0.45, 1.0, lum) * 0.55;
@@ -202,17 +220,18 @@ void main() {
     col += (l - ls) * uSharpen * 1.5 + clarityDetail * uClarity * 0.9 * midW;
   }
 
-  // --- White balance + exposure in pseudo-linear space.
-  vec3 lin = col * col;
+  // --- White balance + exposure in true linear light (sRGB EOTF, not col*col).
+  // Output may exceed 1.0; left unclamped so the float buffer keeps headroom.
+  vec3 lin = srgbToLinear(col);
   lin.r *= 1.0 + uTemp * 0.5;
   lin.b *= 1.0 - uTemp * 0.5;
   lin.g *= 1.0 - uTint * 0.25;
   lin *= exp2(uExposure);
-  col = sqrt(max(lin, 0.0));
+  col = linearToSrgb(lin);
 
   float lum = dot(col, LUMA);
 
-  // --- Highlights / shadows recovery.
+  // --- Highlights / shadows recovery (perceptual luma-masked, headroom-aware).
   float hMask = smoothstep(0.45, 1.0, lum);
   float sMask = 1.0 - smoothstep(0.0, 0.55, lum);
   col *= 1.0 + uHighlights * hMask * 0.55;
@@ -222,13 +241,18 @@ void main() {
   col *= 1.0 + uWhites * 0.22;
   col += uBlacks * 0.22 * (1.0 - smoothstep(0.0, 0.6, lum));
 
-  col = clamp(col, 0.0, 1.0);
+  // Display-referred (artistic) stages need bounded input. Clamp to [0,1] only
+  // when one is actually active, so a light-only edit keeps its float headroom.
+  bool artistic = uContrast != 0.0 || uDehaze != 0.0 || uUseCurve > 0.5 ||
+                  uUseHsl > 0.5 || uUseCG > 0.5 || uSaturation != 0.0 ||
+                  uVibrance != 0.0 || anyMask;
+  if (artistic) col = clamp(col, 0.0, 1.0);
 
   // --- Contrast: smooth S-curve toward midpoint.
   if (uContrast > 0.0) {
     vec3 s = col * col * (3.0 - 2.0 * col);
     col = mix(col, s, uContrast * 0.9);
-  } else {
+  } else if (uContrast < 0.0) {
     col = mix(col, vec3(0.5) + (col - vec3(0.5)) * 0.72, -uContrast);
   }
 
@@ -243,9 +267,9 @@ void main() {
 
   // --- Tone curve LUT.
   if (uUseCurve > 0.5) {
-    col.r = texture2D(uCurve, vec2(col.r, 0.5)).r;
-    col.g = texture2D(uCurve, vec2(col.g, 0.5)).r;
-    col.b = texture2D(uCurve, vec2(col.b, 0.5)).r;
+    col.r = texture(uCurve, vec2(col.r, 0.5)).r;
+    col.g = texture(uCurve, vec2(col.g, 0.5)).r;
+    col.b = texture(uCurve, vec2(col.b, 0.5)).r;
   }
 
   // --- HSL color mixer (8 bands).
@@ -283,16 +307,18 @@ void main() {
   }
 
   // --- Vibrance (protects already-saturated pixels) and saturation.
-  float maxc = max(col.r, max(col.g, col.b));
-  float minc = min(col.r, min(col.g, col.b));
-  float pxSat = maxc - minc;
-  vec3 gray = vec3(dot(col, LUMA));
-  col = mix(gray, col, 1.0 + uSaturation);
-  col = mix(col, mix(gray, col, 1.0 + uVibrance), 1.0 - pxSat * 0.85);
-  col = clamp(col, 0.0, 1.0);
+  if (uSaturation != 0.0 || uVibrance != 0.0) {
+    float maxc = max(col.r, max(col.g, col.b));
+    float minc = min(col.r, min(col.g, col.b));
+    float pxSat = maxc - minc;
+    vec3 gray = vec3(dot(col, LUMA));
+    col = mix(gray, col, 1.0 + uSaturation);
+    col = mix(col, mix(gray, col, 1.0 + uVibrance), 1.0 - pxSat * 0.85);
+    col = clamp(col, 0.0, 1.0);
+  }
 
   // --- Local adjustment masks. Inlined so uniform arrays are indexed by the
-  // loop variable (GLSL ES 1.0 forbids indexing them with anything else).
+  // loop variable (kept from the GLSL ES 1.0 era; harmless in 3.00).
   if (anyMask) {
     for (int i = 0; i < 8; i++) {
       if (float(i) >= uMaskCount) break;
@@ -327,6 +353,8 @@ void main() {
     col += (gn + gn2 - 1.0) * uGrain * 0.12;
   }
 
-  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  // Write linear-light color to the RGBA16F buffer; the display pass applies the
+  // sRGB OETF. srgbToLinear() clamps negatives, keeps headroom above 1.0.
+  fragColor = vec4(srgbToLinear(col), 1.0);
 }
 `

@@ -2,13 +2,25 @@ import type { ColorGradeRegion, EditState } from '../../types'
 import { defaultEdits, isDefaultColorGrade } from '../edits'
 import { buildCurveLut, isIdentityCurve } from '../curve'
 import { HSL_BAND_HUES } from '../edits'
+import { halfToFloat } from '../color'
 import { FRAGMENT_SHADER, MAX_MASKS, VERTEX_SHADER } from './shaders'
+import { DISPLAY_FRAGMENT_SHADER, DISPLAY_VERTEX_SHADER } from './displayShader'
 
 export interface RenderOptions {
   /** Render with default develop settings (crop preserved) — used for Before view. */
   before?: boolean
   /** Ignore the crop rect and show the full image — used while the crop tool is active. */
   ignoreCrop?: boolean
+}
+
+/** Stats read back from the linear float framebuffer (headroom verification). */
+export interface FboStats {
+  width: number
+  height: number
+  max: number
+  min: number
+  /** True when any RGB component exceeds 1.0 — i.e. the float buffer kept headroom. */
+  headroom: boolean
 }
 
 interface TexEntry {
@@ -36,30 +48,51 @@ export function rendererFor(canvas: HTMLCanvasElement): GLRenderer {
   return r
 }
 
+/**
+ * Two-pass WebGL2 renderer.
+ *   1. Develop pass  — runs the stage chain into an offscreen RGBA16F framebuffer
+ *      in linear light (headroom > 1.0 preserved).
+ *   2. Display pass  — tone-maps that float buffer to the 8-bit canvas (sRGB OETF).
+ * Export (Phase 3) will read the float framebuffer directly, so preview and
+ * export share the one develop shader.
+ */
 export class GLRenderer {
   readonly canvas: HTMLCanvasElement
-  private gl: WebGLRenderingContext
+  private gl: WebGL2RenderingContext
   private program: WebGLProgram
+  private displayProgram: WebGLProgram
   private uniforms = new Map<string, WebGLUniformLocation | null>()
+  private uFbo: WebGLUniformLocation | null
   private textures = new Map<string, TexEntry>()
   private curveTex: WebGLTexture
   private curveKey = ''
   private tick = 0
+  // Offscreen linear float framebuffer (the develop-pass target).
+  private fbo: WebGLFramebuffer | null = null
+  private fboTex: WebGLTexture | null = null
+  private fboW = 0
+  private fboH = 0
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
-    const gl = canvas.getContext('webgl', {
+    const gl = canvas.getContext('webgl2', {
       preserveDrawingBuffer: true,
       premultipliedAlpha: false,
       antialias: false,
     })
-    if (!gl) throw new Error('WebGL is not available')
+    if (!gl) throw new Error('WebGL2 is required but not available in this browser')
     this.gl = gl
 
-    this.program = this.buildProgram()
-    gl.useProgram(this.program)
+    // RGBA16F must be color-renderable before we attach it to a framebuffer.
+    if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
+      throw new Error('WebGL2 float render targets (EXT_color_buffer_float) are not available')
+    }
 
-    // Fullscreen quad
+    this.program = this.buildProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+    this.displayProgram = this.buildProgram(DISPLAY_VERTEX_SHADER, DISPLAY_FRAGMENT_SHADER)
+    this.uFbo = gl.getUniformLocation(this.displayProgram, 'uFbo')
+
+    // Fullscreen quad. Both programs bind aPos to location 0, so one setup serves both.
     const buf = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
     gl.bufferData(
@@ -67,14 +100,13 @@ export class GLRenderer {
       new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
       gl.STATIC_DRAW,
     )
-    const aPos = gl.getAttribLocation(this.program, 'aPos')
-    gl.enableVertexAttribArray(aPos)
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 
     this.curveTex = this.createLutTexture()
   }
 
-  private buildProgram(): WebGLProgram {
+  private buildProgram(vsrc: string, fsrc: string): WebGLProgram {
     const gl = this.gl
     const compile = (type: number, src: string) => {
       const sh = gl.createShader(type)
@@ -88,8 +120,10 @@ export class GLRenderer {
     }
     const prog = gl.createProgram()
     if (!prog) throw new Error('Failed to create program')
-    gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERTEX_SHADER))
-    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAGMENT_SHADER))
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsrc))
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsrc))
+    // Pin aPos to attribute 0 so a single vertex-attrib setup drives both programs.
+    gl.bindAttribLocation(prog, 0, 'aPos')
     gl.linkProgram(prog)
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
       throw new Error('Program link error: ' + gl.getProgramInfoLog(prog))
@@ -102,6 +136,30 @@ export class GLRenderer {
       this.uniforms.set(name, this.gl.getUniformLocation(this.program, name))
     }
     return this.uniforms.get(name) ?? null
+  }
+
+  /** (Re)create the linear RGBA16F framebuffer when the output size changes. */
+  private ensureFbo(w: number, h: number) {
+    const gl = this.gl
+    if (this.fbo && this.fboW === w && this.fboH === h) return
+    if (!this.fboTex) this.fboTex = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, this.fboTex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    // Display pass samples 1:1, so nearest is exact and needs no float-linear ext.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null)
+    if (!this.fbo) this.fbo = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fboTex, 0)
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error('Float framebuffer incomplete: 0x' + status.toString(16))
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.fboW = w
+    this.fboH = h
   }
 
   private createLutTexture(): WebGLTexture {
@@ -144,6 +202,8 @@ export class GLRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    // 8-bit sRGB source; the develop shader linearizes it explicitly (Phase 2 adds
+    // a native f16-linear upload path alongside this one).
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
     const entry: TexEntry = {
       tex,
@@ -193,9 +253,14 @@ export class GLRenderer {
     entry.lastUsed = ++this.tick
 
     const gl = this.gl
+    const w = this.canvas.width
+    const h = this.canvas.height
     const e = opts.before ? { ...defaultEdits(), crop: edits.crop } : edits
 
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height)
+    // --- Develop pass: stage chain -> linear RGBA16F framebuffer.
+    this.ensureFbo(w, h)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
+    gl.viewport(0, 0, w, h)
     gl.useProgram(this.program)
 
     gl.activeTexture(gl.TEXTURE0)
@@ -251,6 +316,15 @@ export class GLRenderer {
     this.setColorGrade(e)
     this.setMasks(opts.ignoreCrop ? { ...e, masks: [] } : e)
 
+    gl.drawArrays(gl.TRIANGLES, 0, 6)
+
+    // --- Display pass: linear float buffer -> sRGB 8-bit canvas.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, w, h)
+    gl.useProgram(this.displayProgram)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, this.fboTex)
+    gl.uniform1i(this.uFbo, 0)
     gl.drawArrays(gl.TRIANGLES, 0, 6)
   }
 
@@ -310,11 +384,46 @@ export class GLRenderer {
     return out
   }
 
+  /** Current GL error code (0 = none). For verification of a clean render. */
+  glError(): number {
+    return this.gl.getError()
+  }
+
+  /**
+   * Read back the linear float framebuffer and report component range. Used by
+   * the headroom test to confirm values > 1.0 survive in RGBA16F (in 8-bit they
+   * would be clamped). Diagnostic only — not on the hot path.
+   */
+  fboStats(): FboStats {
+    const gl = this.gl
+    if (!this.fbo || this.fboW === 0) {
+      return { width: 0, height: 0, max: 0, min: 0, headroom: false }
+    }
+    const w = this.fboW
+    const h = this.fboH
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
+    const buf = new Uint16Array(w * h * 4)
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.HALF_FLOAT, buf)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    let max = -Infinity
+    let min = Infinity
+    for (let i = 0; i < buf.length; i++) {
+      if (i % 4 === 3) continue // skip alpha
+      const v = halfToFloat(buf[i])
+      if (v > max) max = v
+      if (v < min) min = v
+    }
+    return { width: w, height: h, max, min, headroom: max > 1.0 }
+  }
+
   dispose() {
     const gl = this.gl
     for (const key of [...this.textures.keys()]) this.dropImage(key)
+    if (this.fbo) gl.deleteFramebuffer(this.fbo)
+    if (this.fboTex) gl.deleteTexture(this.fboTex)
     gl.deleteTexture(this.curveTex)
     gl.deleteProgram(this.program)
+    gl.deleteProgram(this.displayProgram)
     gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 }
