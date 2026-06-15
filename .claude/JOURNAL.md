@@ -330,6 +330,27 @@ in the tree; `pnpm build` is clean). Not a real error.
 
 ---
 
+## 2026-06-14 — Renamed the app to "Patina"
+
+**Decision:** the product is now **Patina** (was "Lightroom", an Adobe
+trademark — unusable for a real release). "Patina" = the crafted aesthetic
+character a photo takes on as you develop it; badge "Pa" in verdigris green
+(#86cdad on #233028). Renamed across UI (TopBar, favicon, title), configs
+(`package.json`, `tauri.conf.json` productName + bundle id
+`co.codeandwaves.patina`, Cargo package + `patina_lib`, launch.json), the app
+icon, and docs.
+
+**Kept on purpose:** "Lightroom/Capture One-**style**" genre descriptors and
+references to importing real **Lightroom `.xmp`** files — those name the
+category/interop, not our product.
+
+**Backward-compat:** preset format marker is now `patina-preset` and the
+extension `.patina`, but the parser still accepts the old `lightroom-web-preset`
+/ `.lrwpreset`, and `loadUserPresets` falls back to the old localStorage key —
+so nothing a user already saved is lost.
+
+---
+
 ## 2026-06-14 — Preset/profile interop added to the plan
 
 **Gap found:** we only import our own `.lrwpreset`/`.json`. Saving a custom

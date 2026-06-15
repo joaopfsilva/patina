@@ -1,8 +1,8 @@
-# Lightroom
+# Patina
 
-A Lightroom-style photo editor that runs entirely client-side — including real
-RAW decoding of Fujifilm `.RAF` files via LibRaw. It ships as **two targets from
-one codebase**:
+Patina is a Lightroom/Capture One-style RAW photo editor that runs entirely
+client-side — including real RAW decoding of Fujifilm `.RAF` files via LibRaw.
+It ships as **two targets from one codebase**:
 
 1. **Web** — a static site you can host on a VPS (or any static host). See [deploy/README.md](deploy/README.md).
 2. **Native macOS app** — the same app wrapped in a [Tauri](https://tauri.app) shell (`src-tauri/`), with native file dialogs.
@@ -28,10 +28,10 @@ pnpm tauri:build  # native app bundle -> src-tauri/target/release/bundle/ (.app 
 > that opens without a Gatekeeper warning also needs an Apple Developer ID for
 > signing + notarization.
 >
-> `tauri:build` produces `Lightroom.app` (Apple Silicon, ~26 MB) and a `.dmg`.
+> `tauri:build` produces `Patina.app` (Apple Silicon, ~26 MB) and a `.dmg`.
 > The `.dmg` step uses AppleScript to lay out the disk-image window, so it needs
 > a desktop session — if it fails (e.g. over SSH/CI), the `.app` is still at
-> `src-tauri/target/release/bundle/macos/Lightroom.app`, or build just the app
+> `src-tauri/target/release/bundle/macos/Patina.app`, or build just the app
 > with `pnpm tauri build --bundles app`.
 
 ## Two targets, one codebase
@@ -82,7 +82,7 @@ the full decode so re-export is instant. The `decode_raw` Tauri command and the
 - Per-photo edit history with undo/redo (`⌘Z` / `⇧⌘Z`)
 - Built-in presets + **user presets**: save current settings with
   Lightroom-style group checkboxes, persisted in localStorage
-- **Preset sharing**: export any user preset to a `.lrwpreset` file (hover a
+- **Preset sharing**: export any user preset to a `.patina` file (hover a
   preset → ⤓) and import presets from files (`Import…` in the panel header) —
   send the file to anyone using the app
 - Copy/paste develop settings between photos (`⇧⌘C` / `⇧⌘V`)
@@ -98,11 +98,11 @@ the full decode so re-export is instant. The `decode_raw` Tauri command and the
 
 ### Preset file format
 
-`.lrwpreset` files are JSON:
+`.patina` preset files are JSON (legacy `.lrwpreset` files still import):
 
 ```json
 {
-  "format": "lightroom-web-preset",
+  "format": "patina-preset",
   "version": 1,
   "presets": [{ "name": "My Fuji Warm", "settings": { "temp": 25, "contrast": 18 } }]
 }

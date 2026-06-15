@@ -92,7 +92,7 @@ describe('preset file export/import', () => {
   it('round-trips a preset through the file format', () => {
     const text = serializePresets([preset])
     const parsed = JSON.parse(text)
-    expect(parsed.format).toBe('lightroom-web-preset')
+    expect(parsed.format).toBe('patina-preset')
     expect(parsed.version).toBe(1)
     const imported = parsePresetFile(text)
     expect(imported).toHaveLength(1)
@@ -205,7 +205,7 @@ describe('uniquePresetName / presetFileName', () => {
   })
 
   it('slugifies file names', () => {
-    expect(presetFileName('My Fuji Warm!')).toBe('my-fuji-warm.lrwpreset')
-    expect(presetFileName('***')).toBe('preset.lrwpreset')
+    expect(presetFileName('My Fuji Warm!')).toBe('my-fuji-warm.patina')
+    expect(presetFileName('***')).toBe('preset.patina')
   })
 })

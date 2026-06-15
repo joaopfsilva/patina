@@ -63,7 +63,9 @@ export function settingsFromEdits(edits: EditState, groups: string[]): Partial<E
   return out
 }
 
-const STORAGE_KEY = 'lightroom-web.user-presets.v1'
+const STORAGE_KEY = 'patina.user-presets.v1'
+// Presets saved before the rename live under the old key; read them as a fallback.
+const LEGACY_STORAGE_KEY = 'lightroom-web.user-presets.v1'
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -78,7 +80,7 @@ function defaultStorage(): StorageLike | null {
 export function loadUserPresets(store: StorageLike | null = defaultStorage()): UserPreset[] {
   if (!store) return []
   try {
-    const raw = store.getItem(STORAGE_KEY)
+    const raw = store.getItem(STORAGE_KEY) ?? store.getItem(LEGACY_STORAGE_KEY)
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -110,18 +112,20 @@ export function newPresetId(): string {
   return `preset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-// ---------- Preset file format (.lrwpreset) ----------
+// ---------- Preset file format (.patina) ----------
 //
 // A preset file is JSON:
-//   { "format": "lightroom-web-preset", "version": 1, "presets": [{ name, settings }] }
+//   { "format": "patina-preset", "version": 1, "presets": [{ name, settings }] }
 //
 // Imports are liberal in what they accept (bare arrays or single preset
 // objects also work) but every setting is validated and clamped before it
-// touches the app, so files from other users can't inject junk.
+// touches the app, so files from other users can't inject junk. Files written
+// before the rename ("lightroom-web-preset" / .lrwpreset) still import.
 
-export const PRESET_FILE_FORMAT = 'lightroom-web-preset'
+export const PRESET_FILE_FORMAT = 'patina-preset'
+const LEGACY_PRESET_FILE_FORMAT = 'lightroom-web-preset'
 export const PRESET_FILE_VERSION = 1
-export const PRESET_FILE_EXTENSION = '.lrwpreset'
+export const PRESET_FILE_EXTENSION = '.patina'
 
 const NUMERIC_SPECS: SliderSpec[] = [
   ...WB_SLIDERS,
@@ -155,15 +159,18 @@ export function parsePresetFile(text: string): UserPreset[] {
     entries = parsed
   } else if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>
-    if (obj.format === PRESET_FILE_FORMAT && Array.isArray(obj.presets)) {
+    if (
+      (obj.format === PRESET_FILE_FORMAT || obj.format === LEGACY_PRESET_FILE_FORMAT) &&
+      Array.isArray(obj.presets)
+    ) {
       entries = obj.presets
     } else if (typeof obj.name === 'string' && obj.settings) {
       entries = [obj]
     } else {
-      throw new Error('Not a Lightroom Web preset file')
+      throw new Error('Not a Patina preset file')
     }
   } else {
-    throw new Error('Not a Lightroom Web preset file')
+    throw new Error('Not a Patina preset file')
   }
 
   const presets: UserPreset[] = []

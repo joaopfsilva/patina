@@ -16,10 +16,8 @@ export function TopBar({ onImport, onExport }: TopBarProps) {
   return (
     <header className="topbar">
       <div className="identity">
-        <span className="identity-badge">Lr</span>
-        <span className="identity-name">
-          Lightroom <span className="identity-sub">Web</span>
-        </span>
+        <span className="identity-badge">Pa</span>
+        <span className="identity-name">Patina</span>
       </div>
       <nav className="modules">
         {MODULES.map((m) => (

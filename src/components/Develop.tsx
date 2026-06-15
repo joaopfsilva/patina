@@ -213,7 +213,7 @@ export function Develop() {
           <input
             ref={presetFileRef}
             type="file"
-            accept={`${PRESET_FILE_EXTENSION},.json,.xmp,application/json`}
+            accept={`${PRESET_FILE_EXTENSION},.lrwpreset,.json,.xmp,application/json`}
             multiple
             hidden
             onChange={(e) => {
