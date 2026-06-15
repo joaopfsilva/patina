@@ -7,7 +7,30 @@ It ships as **two targets from one codebase**:
 1. **Web** — a static site you can host on a VPS (or any static host). See [deploy/README.md](deploy/README.md).
 2. **Native macOS app** — the same app wrapped in a [Tauri](https://tauri.app) shell (`src-tauri/`), with native file dialogs.
 
-![Stack](https://img.shields.io/badge/stack-Vite%20%2B%20React%20%2B%20TypeScript%20%2B%20WebGL%20%2B%20Tauri-2d8ceb)
+![Stack](https://img.shields.io/badge/stack-Vite%20%2B%20React%20%2B%20TypeScript%20%2B%20WebGL2%20%2B%20Tauri-2d8ceb)
+
+## Screenshots
+
+| Library | Develop |
+|---|---|
+| ![Library — thumbnail grid, catalog, histogram, metadata](docs/library.png) | ![Develop — golden-hour edit with sliders, tone curve, histogram](docs/develop.png) |
+
+On-canvas local-adjustment masks (radial / linear), color grading, profiles, and
+the 16-bit WebGL2 pipeline:
+
+![Masking — a radial mask overlay on the develop canvas](docs/masking.png)
+
+## Requirements
+
+- **Node.js 20+** and **pnpm** — run `corepack enable` to get pnpm.
+- A **WebGL2-capable browser** (recent Chrome, Edge, Firefox, or Safari). The
+  16-bit-float render pipeline needs WebGL2 with float render targets; the app
+  shows a clear error otherwise.
+- **Native macOS build only:** [Rust](https://rustup.rs) and Xcode
+  command-line tools (`xcode-select --install`).
+
+No setup beyond install — the app launches with **six generated sample photos**,
+so every tool works immediately, no files needed.
 
 ## Run
 
@@ -56,10 +79,10 @@ Measured on a 24 MP Fuji X-T2 compressed RAF (Apple Silicon):
 | open to edit (proxy) | **~1.3 s** | ~18 s |
 | full-resolution export | ~14 s (full X-Trans demosaic) | n/a |
 
-Still to do: tiled export for images larger than the ~16k-per-side GPU texture
-limit, native EXIF (ISO/shutter/aperture) for the metadata panel, and caching
-the full decode so re-export is instant. The `decode_raw` Tauri command and the
-`src/platform` seam are where these plug in.
+Tiled export (independent 2048-px tiles assembled in Rust) handles 100 MP+
+without ever holding the whole result on the GPU. Still to do: native EXIF
+(ISO/shutter/aperture) in the metadata panel, caching the full decode so
+re-export is instant, and tiled *source* upload for images wider than 16384 px.
 
 ## Features
 
@@ -86,7 +109,8 @@ the full decode so re-export is instant. The `decode_raw` Tauri command and the
   preset → ⤓) and import presets from files (`Import…` in the panel header) —
   send the file to anyone using the app
 - Copy/paste develop settings between photos (`⇧⌘C` / `⇧⌘V`)
-- Full-resolution JPEG export (`⌘E` or the Export button)
+- **Export dialog** (`⌘E`): JPEG (quality), 16-bit lossless **TIFF** (tiled, so
+  it handles 100 MP+), and an **Instagram** preset (1080 px, sRGB)
 
 **File formats**
 - Anything the browser decodes natively (JPEG, PNG, WebP, AVIF, …)
@@ -127,28 +151,37 @@ test RAW import without your own files.
 | `0–5` | Star rating |
 | `⌘Z` / `⇧⌘Z` | Undo / redo edit |
 | `⇧⌘C` / `⇧⌘V` | Copy / paste develop settings |
-| `⌘E` | Export JPEG |
+| `⌘E` | Open the export dialog |
 
-## Architecture notes
+## How it works
 
-- `src/lib/gl/` — single-pass WebGL1 fragment shader implementing the develop
-  pipeline; tone curve as a 256×1 LUT texture; LRU texture cache per renderer.
-- `src/lib/raw/decode.ts` — extension-routed decoders (native / UTIF / LibRaw);
-  LibRaw runs in its own Web Worker and decodes are serialized through a queue.
-- `src/state/store.tsx` — single reducer; per-photo history of immutable edit
-  snapshots powers undo/redo and the History panel.
-- Photos live in memory only (no catalog persistence yet); user presets persist
-  in localStorage.
+Full detail in **[.claude/ARCHITECTURE.md](.claude/ARCHITECTURE.md)**. In short:
+
+- `src/lib/gl/` — a **two-pass WebGL2** pipeline: the develop shader renders into
+  a **16-bit-float (`RGBA16F`) linear-light** framebuffer, then a display pass
+  tone-maps it to the screen. The *same* shader feeds preview and export, so what
+  you see is what you export; light-like ops run in true linear, artistic ops in
+  a perceptual carrier (`src/lib/color.ts`).
+- RAW decode: web uses `libraw-wasm` in a Worker (8-bit); native compiles libraw
+  into the Rust binary and decodes **16-bit linear** — a fast half-size proxy for
+  editing, full resolution (re-decoded) for export.
+- `src/state/store.tsx` — one reducer; per-photo history of immutable edit
+  snapshots drives undo/redo.
+- Photos live in memory (no catalog persistence yet); user presets persist in
+  localStorage.
 
 ## Known limitations
 
-- 8-bit working space (LibRaw output is tone-mapped to 8-bit sRGB before GPU
-  upload) — fine for grading, not for heavy highlight recovery.
-- Masks cover radial + linear gradients; brush masking, healing/clone,
-  lens corrections, and geometry/straighten are not implemented yet.
-- Masks are stored in cropped-display coordinates, so re-cropping a photo
-  shifts existing masks.
+- The **web** build decodes RAW in 8-bit (libraw-wasm); full 16-bit highlight/
+  shadow latitude needs the **native** build (libraw 16-bit). The render pipeline
+  itself is 16-bit float on both.
+- Masks cover radial + linear gradients; brush masking, healing/clone, lens
+  corrections, and geometry/straighten are not implemented yet.
+- Masks are stored in cropped-display coordinates, so re-cropping a photo shifts
+  existing masks.
 - Catalog is in-memory: re-import after a page reload (presets do persist).
+- Source images wider than **16384 px** (large panoramas) aren't supported yet —
+  tiled export covers the output size, but not source upload past the GPU limit.
 
 ## License
 
