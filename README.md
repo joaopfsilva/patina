@@ -8,6 +8,13 @@ It ships as **two targets from one codebase**:
 2. **Native macOS app** — the same app wrapped in a [Tauri](https://tauri.app) shell (`src-tauri/`), with native file dialogs.
 
 ![Stack](https://img.shields.io/badge/stack-Vite%20%2B%20React%20%2B%20TypeScript%20%2B%20WebGL2%20%2B%20Tauri-2d8ceb)
+[![CI](https://github.com/joaopfsilva/patina/actions/workflows/ci.yml/badge.svg)](https://github.com/joaopfsilva/patina/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Contributor Covenant](https://img.shields.io/badge/code%20of%20conduct-Contributor%20Covenant-ff69b4.svg)](CODE_OF_CONDUCT.md)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+**Get running in one command:** `./scripts/setup.sh --run` → [Quick start](#quick-start).
+Want to contribute? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Screenshots
 
