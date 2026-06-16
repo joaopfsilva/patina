@@ -1,0 +1,13 @@
+# Code owners for Patina.
+#
+# These owners are automatically requested for review on matching paths.
+# Combined with branch protection on `main` (require a review before merge),
+# this ensures a maintainer signs off on every change.
+
+# Default owner for everything in the repo.
+*       @joaopfsilva
+
+# AI-agent instruction files are security-relevant (an assistant reads them),
+# so changes here always require maintainer review.
+/.claude/        @joaopfsilva
+/.github/        @joaopfsilva
