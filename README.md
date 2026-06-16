@@ -1,6 +1,6 @@
 # Patina
 
-Patina is a Lightroom/Capture One-style RAW photo editor that runs entirely
+Patina is a RAW photo editor that runs entirely
 client-side — including real RAW decoding of Fujifilm `.RAF` files via LibRaw.
 It ships as **two targets from one codebase**:
 
