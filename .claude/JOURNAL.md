@@ -9,6 +9,32 @@ understand the *reasoning* behind the code. Newest entries at the top.
 
 ---
 
+## 2026-06-16 — One-command setup script (`scripts/setup.sh`)
+
+**Decision:** add a single bootstrap script a fresh cloner can run to get from
+clone → running app, plus README "Quick start" docs. It checks Node 20+, enables
+`pnpm` via corepack, runs `pnpm install`, and has combinable flags
+(`--run`, `--build`, `--native`, `--native --build`) so the same script covers
+both targets (web dev/build, native macOS dev/build).
+
+**Alternatives considered:**
+- *A Node-based setup (`scripts/setup.mjs`)* — cross-platform without a shell,
+  but it can't run before deps exist and feels circular for a "get me started"
+  tool. A plain `bash` script has zero prerequisites beyond a shell.
+- *Auto-installing Node* — rejected. Too many environments (nvm/fnm/volta/brew/
+  system) to mutate safely; the script detects + instructs instead, and leans on
+  `.nvmrc` so `nvm install` Just Works.
+- *Make targets / `package.json` scripts* — the gap was the pre-install
+  bootstrap, which a package script can't fill before `pnpm install`.
+
+**Notes (honest):** native setup is gated to macOS (`uname -s` = Darwin) since
+the Tauri bundle targets are `.app`/`.dmg`; on other OSes it warns and stays
+web-only. Rust install is opt-in (prompts before piping rustup). Verified the
+happy path end-to-end (Node/pnpm checks + `pnpm install`) in this env; the
+`--native` path and the `.dmg` build need a real macOS desktop session.
+
+---
+
 ## 2026-06-14 — Add-on: preset interop (Lightroom/ACR XMP import)
 
 **Decision:** `parsePreset(filename, text)` (`lib/presets/`) routes by extension;

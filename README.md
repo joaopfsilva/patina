@@ -32,7 +32,35 @@ the 16-bit WebGL2 pipeline:
 No setup beyond install — the app launches with **six generated sample photos**,
 so every tool works immediately, no files needed.
 
-## Run
+## Quick start
+
+The fastest path from a fresh clone — one script that checks your tools,
+installs all dependencies, and (optionally) runs or builds the app:
+
+```bash
+git clone https://github.com/joaopfsilva/patina.git
+cd patina
+./scripts/setup.sh --run        # install everything, then open the web app
+```
+
+`scripts/setup.sh` verifies Node 20+, enables `pnpm` (via corepack), and runs
+`pnpm install`. Flags (combinable):
+
+| Command | What it does |
+|---|---|
+| `./scripts/setup.sh` | Install dependencies, then print the next steps |
+| `./scripts/setup.sh --run` | Install, then start the web dev server (http://localhost:5173) |
+| `./scripts/setup.sh --build` | Install, then build the static web bundle into `dist/` |
+| `./scripts/setup.sh --native` | Also set up the native macOS toolchain (Rust + Xcode CLI tools) |
+| `./scripts/setup.sh --native --build` | Set up native, then build the `.app` / `.dmg` |
+
+> The script doesn't install Node itself (too many setups to do safely) — if
+> Node is missing or too old it tells you how to fix it. With [nvm](https://github.com/nvm-sh/nvm)
+> installed, `nvm install` picks up the version from `.nvmrc`.
+
+## Run (manual)
+
+If you'd rather run the steps yourself:
 
 ```bash
 pnpm install
