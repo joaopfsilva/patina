@@ -185,7 +185,7 @@ Full detail in **[.claude/ARCHITECTURE.md](.claude/ARCHITECTURE.md)**. In short:
 
 ## License
 
-[MIT](LICENSE) © 2026 João Silva — free to use, modify, and distribute,
+[MIT](LICENSE) © Code And Waves — free to use, modify, and distribute,
 including commercially; just keep the copyright notice.
 
 Third-party components keep their own licenses. Notably, the native build
