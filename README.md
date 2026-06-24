@@ -1,13 +1,15 @@
 # Patina
 
+[![CI](https://github.com/joaopfsilva/patina/actions/workflows/ci.yml/badge.svg)](https://github.com/joaopfsilva/patina/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Stack](https://img.shields.io/badge/stack-React%20%C2%B7%20TypeScript%20%C2%B7%20WebGL2%20%C2%B7%20Tauri-2d8ceb)
+
 Patina is a Lightroom/Capture One-style RAW photo editor that runs entirely
 client-side — including real RAW decoding of Fujifilm `.RAF` files via LibRaw.
 It ships as **two targets from one codebase**:
 
 1. **Web** — a static site you can host on a VPS (or any static host). See [deploy/README.md](deploy/README.md).
 2. **Native macOS app** — the same app wrapped in a [Tauri](https://tauri.app) shell (`src-tauri/`), with native file dialogs.
-
-![Stack](https://img.shields.io/badge/stack-Vite%20%2B%20React%20%2B%20TypeScript%20%2B%20WebGL2%20%2B%20Tauri-2d8ceb)
 
 ## Screenshots
 

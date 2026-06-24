@@ -1,5 +1,5 @@
 # Build the static site, then serve it with nginx.
-# Build from the repo root:  docker build -f deploy/Dockerfile -t lightroom-web .
+# Build from the repo root:  docker build -f deploy/Dockerfile -t patina .
 
 # --- build stage ---
 FROM node:22-alpine AS build

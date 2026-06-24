@@ -1,5 +1,5 @@
 # Simplest VPS option: Caddy serves the static build with automatic HTTPS.
-# Replace `:80` with your domain (e.g. lightroom.example.com) to get a free
+# Replace `:80` with your domain (e.g. patina.example.com) to get a free
 # Let's Encrypt certificate automatically.
 #
 #   caddy run --config deploy/Caddyfile
@@ -7,7 +7,7 @@
 # Point the `root` at wherever you copied `dist/` on the server.
 
 :80 {
-	root * /srv/lightroom
+	root * /srv/patina
 	encode gzip zstd
 
 	@assets path /assets/*

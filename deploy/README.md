@@ -13,8 +13,8 @@ Pick whichever fits your VPS:
 ## Option A — Docker (nginx)
 
 ```bash
-docker build -f deploy/Dockerfile -t lightroom-web .
-docker run -p 80:80 lightroom-web
+docker build -f deploy/Dockerfile -t patina .
+docker run -p 80:80 patina
 ```
 
 The image builds the site and serves it with [nginx.conf](nginx.conf)
@@ -25,7 +25,7 @@ The image builds the site and serves it with [nginx.conf](nginx.conf)
 Copy `dist/` to the server, then run Caddy with [Caddyfile](Caddyfile):
 
 ```bash
-rsync -a dist/ user@your-vps:/srv/lightroom/
+rsync -a dist/ user@your-vps:/srv/patina/
 # on the VPS, after editing the Caddyfile's `:80` to your domain:
 caddy run --config deploy/Caddyfile
 ```

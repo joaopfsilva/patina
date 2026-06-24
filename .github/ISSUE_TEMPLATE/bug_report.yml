@@ -1,0 +1,46 @@
+name: Bug report
+description: Report something that isn't working
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to file a bug report.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what actually happened.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Import …
+        2. Open Develop and …
+        3. See …
+  - type: dropdown
+    id: build
+    attributes:
+      label: Which build?
+      options:
+        - Web (browser)
+        - Native macOS app
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS and browser (with versions)
+      placeholder: macOS 15.1, Chrome 141
+  - type: input
+    id: filetype
+    attributes:
+      label: File type (if relevant)
+      placeholder: Fujifilm X-T5 compressed RAF
+  - type: textarea
+    id: console
+    attributes:
+      label: Console errors / logs
+      render: shell
