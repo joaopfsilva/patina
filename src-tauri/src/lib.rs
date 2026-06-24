@@ -52,10 +52,17 @@ async fn export_tiff_write_tile(
 
 /// Encode the assembled raster scratch file to a 16-bit TIFF and delete it.
 #[tauri::command]
-async fn export_tiff_finalize(raw_path: String, out_path: String, width: u32, height: u32) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || encode::export_finalize(&raw_path, &out_path, width, height))
-        .await
-        .map_err(|e| format!("finalize task failed: {e}"))?
+async fn export_tiff_finalize(
+    raw_path: String,
+    out_path: String,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        encode::export_finalize(&raw_path, &out_path, width, height)
+    })
+    .await
+    .map_err(|e| format!("finalize task failed: {e}"))?
 }
 
 #[derive(serde::Serialize)]
@@ -73,9 +80,10 @@ struct DecodedRawResponse {
 #[tauri::command]
 async fn decode_raw(path: String, max_edge: u32) -> Result<DecodedRawResponse, String> {
     // Decode off the main thread so the UI stays responsive on big files.
-    let decoded = tauri::async_runtime::spawn_blocking(move || raw::decode_raw_to_jpeg(&path, max_edge))
-        .await
-        .map_err(|e| format!("decode task failed: {e}"))??;
+    let decoded =
+        tauri::async_runtime::spawn_blocking(move || raw::decode_raw_to_jpeg(&path, max_edge))
+            .await
+            .map_err(|e| format!("decode task failed: {e}"))??;
 
     use base64::Engine;
     Ok(DecodedRawResponse {

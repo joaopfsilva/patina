@@ -95,7 +95,10 @@ export class GLRenderer {
     this.gl = gl
 
     // RGBA16F must be color-renderable before we attach it to a framebuffer.
-    if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
+    if (
+      !gl.getExtension('EXT_color_buffer_float') &&
+      !gl.getExtension('EXT_color_buffer_half_float')
+    ) {
       throw new Error('WebGL2 float render targets (EXT_color_buffer_float) are not available')
     }
 
@@ -257,8 +260,15 @@ export class GLRenderer {
       // Native RAW: 16-bit linear, uploaded losslessly as RGBA16F / HALF_FLOAT.
       // (Linear filtering of half-float textures is core in WebGL2.)
       gl.texImage2D(
-        gl.TEXTURE_2D, 0, gl.RGBA16F, source.width, source.height, 0,
-        gl.RGBA, gl.HALF_FLOAT, source.data,
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA16F,
+        source.width,
+        source.height,
+        0,
+        gl.RGBA,
+        gl.HALF_FLOAT,
+        source.data,
       )
     } else {
       // 8-bit sRGB (web imports/samples); the develop shader linearizes it.
@@ -389,9 +399,18 @@ export class GLRenderer {
       e.hsl.sat.some((v) => v !== 0) ||
       e.hsl.lum.some((v) => v !== 0)
     gl.uniform1f(this.loc('uUseHsl'), anyHsl ? 1 : 0)
-    gl.uniform1fv(this.loc('uHslHue'), e.hsl.hue.map((v) => v / 100))
-    gl.uniform1fv(this.loc('uHslSat'), e.hsl.sat.map((v) => v / 100))
-    gl.uniform1fv(this.loc('uHslLum'), e.hsl.lum.map((v) => v / 100))
+    gl.uniform1fv(
+      this.loc('uHslHue'),
+      e.hsl.hue.map((v) => v / 100),
+    )
+    gl.uniform1fv(
+      this.loc('uHslSat'),
+      e.hsl.sat.map((v) => v / 100),
+    )
+    gl.uniform1fv(
+      this.loc('uHslLum'),
+      e.hsl.lum.map((v) => v / 100),
+    )
     gl.uniform1fv(this.loc('uBandHues'), HSL_BAND_HUES)
 
     this.setColorGrade(e)

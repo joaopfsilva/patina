@@ -81,7 +81,11 @@ describe('parseXmp', () => {
   it('maps HSL bands (Adobe order == ours) and color grading', () => {
     const s = parseXmp(SAMPLE) as {
       hsl: { hue: number[]; sat: number[]; lum: number[] }
-      colorGrade: { shadows: { hue: number; sat: number }; highlights: { hue: number; sat: number }; balance: number }
+      colorGrade: {
+        shadows: { hue: number; sat: number }
+        highlights: { hue: number; sat: number }
+        balance: number
+      }
     }
     expect(s.hsl.hue[0]).toBe(10) // Red
     expect(s.hsl.sat[1]).toBe(-20) // Orange

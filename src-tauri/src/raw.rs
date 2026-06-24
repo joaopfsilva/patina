@@ -58,7 +58,10 @@ pub fn decode_raw_to_jpeg(path: &str, max_edge: u32) -> Result<DecodedRaw, Strin
     let raw = decode_libraw(&bytes, fast)?;
 
     if raw.colors != 3 {
-        return Err(format!("expected 3-channel RGB, got {} channels", raw.colors));
+        return Err(format!(
+            "expected 3-channel RGB, got {} channels",
+            raw.colors
+        ));
     }
 
     // In half-size mode the output is ~half per axis; the true full size is
@@ -87,7 +90,13 @@ pub fn decode_raw_to_jpeg(path: &str, max_edge: u32) -> Result<DecodedRaw, Strin
         .encode(img.as_raw(), width, height, image::ExtendedColorType::Rgb8)
         .map_err(|e| format!("jpeg encode failed: {e}"))?;
 
-    Ok(DecodedRaw { full_width, full_height, width, height, jpeg })
+    Ok(DecodedRaw {
+        full_width,
+        full_height,
+        width,
+        height,
+        jpeg,
+    })
 }
 
 /// Decode `path` to **16-bit linear** RGB, convert to **f16 RGBA**, and write the
@@ -100,7 +109,10 @@ pub fn decode_raw_to_f16(path: &str, max_edge: u32, kind: &str) -> Result<Decode
     let raw = decode_libraw16(&bytes, fast)?;
 
     if raw.colors != 3 {
-        return Err(format!("expected 3-channel RGB, got {} channels", raw.colors));
+        return Err(format!(
+            "expected 3-channel RGB, got {} channels",
+            raw.colors
+        ));
     }
 
     let (full_width, full_height) = if fast {
@@ -145,7 +157,13 @@ pub fn decode_raw_to_f16(path: &str, max_edge: u32, kind: &str) -> Result<Decode
     // fs-plugin read scope (/private/**); falls back to the raw path elsewhere.
     let path = std::fs::canonicalize(&temp).unwrap_or(temp);
 
-    Ok(DecodedRawF16 { full_width, full_height, width, height, path })
+    Ok(DecodedRawF16 {
+        full_width,
+        full_height,
+        width,
+        height,
+        path,
+    })
 }
 
 /// Run libraw end-to-end, copying the processed RGB out before freeing libraw's
@@ -201,7 +219,12 @@ unsafe fn decode_libraw_inner(
     let data_vec = std::slice::from_raw_parts((*img).data.as_ptr(), size).to_vec();
     sys::libraw_dcraw_clear_mem(img);
 
-    Ok(RawPixels { width, height, colors, data: data_vec })
+    Ok(RawPixels {
+        width,
+        height,
+        colors,
+        data: data_vec,
+    })
 }
 
 /// 16-bit **linear** sibling of `decode_libraw`: same camera-WB / sRGB-primary
@@ -264,7 +287,12 @@ unsafe fn decode_libraw16_inner(
         .collect();
     sys::libraw_dcraw_clear_mem(img);
 
-    Ok(RawPixels16 { width, height, colors, data: data16 })
+    Ok(RawPixels16 {
+        width,
+        height,
+        colors,
+        data: data16,
+    })
 }
 
 #[cfg(test)]
@@ -304,7 +332,10 @@ mod tests {
             full.jpeg.len() / 1024,
             t.elapsed()
         );
-        assert!(full.full_width > 6000 && full.full_height > 4000, "expected ~6032x4028");
+        assert!(
+            full.full_width > 6000 && full.full_height > 4000,
+            "expected ~6032x4028"
+        );
         assert_eq!(full.width, full.full_width);
     }
 
@@ -336,7 +367,11 @@ mod tests {
         // 16-bit precision: many more than the 256 levels an 8-bit buffer can hold.
         use std::collections::HashSet;
         let distinct: HashSet<u16> = lin.data.iter().copied().take(300_000).collect();
-        assert!(distinct.len() > 256, "expected >256 distinct 16-bit levels, got {}", distinct.len());
+        assert!(
+            distinct.len() > 256,
+            "expected >256 distinct 16-bit levels, got {}",
+            distinct.len()
+        );
 
         // Linearity: lin_normalized ≈ srgbToLinear(srgb_normalized) per channel.
         // Midtones must be *darker* in linear than the gamma-encoded 8-bit value.
@@ -354,10 +389,22 @@ mod tests {
                 samples += 1;
             }
         }
-        assert!(max_err < 0.05, "16-bit buffer should be the linear form of the 8-bit sRGB (max_err={max_err})");
-        assert!(darker * 100 > samples * 95, "linear midtones should sit below sRGB ({darker}/{samples})");
+        assert!(
+            max_err < 0.05,
+            "16-bit buffer should be the linear form of the 8-bit sRGB (max_err={max_err})"
+        );
+        assert!(
+            darker * 100 > samples * 95,
+            "linear midtones should sit below sRGB ({darker}/{samples})"
+        );
 
-        eprintln!("16-BIT: {}x{} linear, {} distinct levels, max linearity err {:.4}", lin.width, lin.height, distinct.len(), max_err);
+        eprintln!(
+            "16-BIT: {}x{} linear, {} distinct levels, max linearity err {:.4}",
+            lin.width,
+            lin.height,
+            distinct.len(),
+            max_err
+        );
 
         // The f16 transport writes exactly w*h*4*2 bytes (RGBA half-float).
         let f16 = decode_raw_to_f16(path, 3840, "test").expect("f16 decode");

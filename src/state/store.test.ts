@@ -49,10 +49,18 @@ describe('store reducer', () => {
 
   it('truncates forward history on a new commit after undo', () => {
     let s = stateWithPhoto()
-    s = reducer(s, { type: 'setEdits', id: 'a', edits: { ...cloneEdits(s.photos[0].edits), exposure: 1 } })
+    s = reducer(s, {
+      type: 'setEdits',
+      id: 'a',
+      edits: { ...cloneEdits(s.photos[0].edits), exposure: 1 },
+    })
     s = reducer(s, { type: 'commit', id: 'a', label: 'Exposure' })
     s = reducer(s, { type: 'undo', id: 'a' })
-    s = reducer(s, { type: 'setEdits', id: 'a', edits: { ...cloneEdits(s.photos[0].edits), contrast: 50 } })
+    s = reducer(s, {
+      type: 'setEdits',
+      id: 'a',
+      edits: { ...cloneEdits(s.photos[0].edits), contrast: 50 },
+    })
     s = reducer(s, { type: 'commit', id: 'a', label: 'Contrast' })
     expect(s.photos[0].history).toHaveLength(2)
     expect(s.photos[0].history[1].label).toBe('Contrast')
@@ -78,7 +86,11 @@ describe('store reducer', () => {
   it('copy/paste transfers develop settings but not crop', () => {
     let s = stateWithPhoto()
     s = reducer(s, { type: 'addPhotos', photos: [makePhoto('b')] })
-    const edited = { ...cloneEdits(s.photos[0].edits), exposure: 2, crop: { x: 0, y: 0, w: 0.5, h: 0.5 } }
+    const edited = {
+      ...cloneEdits(s.photos[0].edits),
+      exposure: 2,
+      crop: { x: 0, y: 0, w: 0.5, h: 0.5 },
+    }
     s = reducer(s, { type: 'setEdits', id: 'a', edits: edited })
     s = reducer(s, { type: 'copySettings' }) // photo 'a' is selected
     s = reducer(s, { type: 'pasteSettings', id: 'b' })
@@ -97,7 +109,10 @@ describe('store reducer', () => {
 
   it('adds and deletes user presets', () => {
     let s = stateWithPhoto()
-    s = reducer(s, { type: 'addUserPreset', preset: { id: 'u1', name: 'Mine', settings: { contrast: 10 } } })
+    s = reducer(s, {
+      type: 'addUserPreset',
+      preset: { id: 'u1', name: 'Mine', settings: { contrast: 10 } },
+    })
     expect(s.userPresets.some((p) => p.id === 'u1')).toBe(true)
     s = reducer(s, { type: 'deleteUserPreset', id: 'u1' })
     expect(s.userPresets.some((p) => p.id === 'u1')).toBe(false)
@@ -105,7 +120,11 @@ describe('store reducer', () => {
 
   it('resetEdits returns to defaults as a new history entry', () => {
     let s = stateWithPhoto()
-    s = reducer(s, { type: 'setEdits', id: 'a', edits: { ...cloneEdits(s.photos[0].edits), exposure: 2 } })
+    s = reducer(s, {
+      type: 'setEdits',
+      id: 'a',
+      edits: { ...cloneEdits(s.photos[0].edits), exposure: 2 },
+    })
     s = reducer(s, { type: 'commit', id: 'a', label: 'Exposure' })
     s = reducer(s, { type: 'resetEdits', id: 'a' })
     expect(s.photos[0].edits.exposure).toBe(0)

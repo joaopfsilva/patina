@@ -2,8 +2,33 @@
   "name": "patina",
   "private": true,
   "version": "0.1.0",
+  "description": "A professional RAW photo editor for web and native macOS — Fujifilm-friendly, with a 16-bit WebGL2 pipeline.",
+  "keywords": [
+    "raw",
+    "raw-editor",
+    "photo-editor",
+    "fujifilm",
+    "x-trans",
+    "libraw",
+    "webgl2",
+    "tauri",
+    "react"
+  ],
   "license": "MIT",
+  "author": "João Silva <joao@codeandwaves.co>",
+  "homepage": "https://github.com/joaopfsilva/patina#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joaopfsilva/patina.git"
+  },
+  "bugs": {
+    "url": "https://github.com/joaopfsilva/patina/issues"
+  },
   "type": "module",
+  "packageManager": "pnpm@11.1.1",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -13,7 +38,10 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.0",
@@ -30,12 +58,20 @@
     ]
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tauri-apps/cli": "^2.11.2",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.0.0",
+    "eslint": "^10.5.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.3",
+    "globals": "^17.6.0",
     "playwright": "^1.60.0",
+    "prettier": "^3.8.4",
     "typescript": "^5.8.0",
+    "typescript-eslint": "^8.61.0",
     "vite": "^7.0.0",
     "vitest": "^3.2.0"
   }

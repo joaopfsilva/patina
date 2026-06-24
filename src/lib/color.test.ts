@@ -11,7 +11,7 @@ describe('sRGB transfer functions', () => {
 
   it('matches known sRGB <-> linear values', () => {
     // Mid sRGB 0.5 is ~0.214 in linear light (the whole point of linearizing).
-    expect(srgbToLinear(0.5)).toBeCloseTo(0.2140, 3)
+    expect(srgbToLinear(0.5)).toBeCloseTo(0.214, 3)
     // 18% linear grey encodes to ~0.461 sRGB (the standard ~118/255 middle grey).
     expect(linearToSrgb(0.18)).toBeCloseTo(0.4614, 3)
   })

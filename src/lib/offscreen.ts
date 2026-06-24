@@ -36,7 +36,10 @@ function ensureTexture(r: GLRenderer, photo: Photo): boolean {
 
 export function croppedSize(photo: Photo, edits: EditState): { w: number; h: number } {
   const crop = edits.crop ?? { x: 0, y: 0, w: 1, h: 1 }
-  return { w: Math.max(1, Math.round(photo.width * crop.w)), h: Math.max(1, Math.round(photo.height * crop.h)) }
+  return {
+    w: Math.max(1, Math.round(photo.width * crop.w)),
+    h: Math.max(1, Math.round(photo.height * crop.h)),
+  }
 }
 
 /** Render at a small size and return RGBA pixels for histogram computation. */
@@ -103,10 +106,14 @@ export function exportFromSource(
   r.canvas.height = target ? target.h : Math.max(1, Math.round(full.height * crop.h))
   r.render(key, edits, { lut: resolveLut(edits) })
   return new Promise((resolve) =>
-    r.canvas.toBlob((blob) => {
-      r.dropImage(key)
-      resolve(blob)
-    }, 'image/jpeg', quality),
+    r.canvas.toBlob(
+      (blob) => {
+        r.dropImage(key)
+        resolve(blob)
+      },
+      'image/jpeg',
+      quality,
+    ),
   )
 }
 
@@ -129,11 +136,20 @@ function getSrgb16Lut(): Uint16Array {
 export function outputSize(full: SourceImage, edits: EditState, target?: TargetSize): TargetSize {
   if (target) return target
   const crop = edits.crop ?? { x: 0, y: 0, w: 1, h: 1 }
-  return { w: Math.max(1, Math.round(full.width * crop.w)), h: Math.max(1, Math.round(full.height * crop.h)) }
+  return {
+    w: Math.max(1, Math.round(full.width * crop.w)),
+    h: Math.max(1, Math.round(full.height * crop.h)),
+  }
 }
 
 /** Receives one tile's 16-bit sRGB RGB data (top-origin) + its position in the full image. */
-export type TileSink = (tile: Uint16Array, x0: number, y0: number, tileW: number, tileH: number) => void | Promise<void>
+export type TileSink = (
+  tile: Uint16Array,
+  x0: number,
+  y0: number,
+  tileW: number,
+  tileH: number,
+) => void | Promise<void>
 
 export interface TileOptions {
   tileSize?: number

@@ -99,9 +99,12 @@ export function parseXmp(xml: string): Record<string, unknown> {
     sat: readNum(xml, `${prefix}Sat`) ?? 0,
     lum: readNum(xml, `${prefix}Lum`) ?? 0,
   })
-  const hasColorGrade = ['ColorGradeShadowHue', 'ColorGradeMidtoneHue', 'ColorGradeHighlightHue', 'ColorGradeGlobalHue'].some(
-    (k) => readCrs(xml, k) != null,
-  )
+  const hasColorGrade = [
+    'ColorGradeShadowHue',
+    'ColorGradeMidtoneHue',
+    'ColorGradeHighlightHue',
+    'ColorGradeGlobalHue',
+  ].some((k) => readCrs(xml, k) != null)
   if (hasColorGrade) {
     out.colorGrade = {
       shadows: region('ColorGradeShadow'),
@@ -111,12 +114,23 @@ export function parseXmp(xml: string): Record<string, unknown> {
       blending: readNum(xml, 'ColorGradeBlending') ?? 50,
       balance: readNum(xml, 'ColorGradeBalance') ?? 0,
     }
-  } else if (readCrs(xml, 'SplitToningShadowHue') != null || readCrs(xml, 'SplitToningHighlightHue') != null) {
+  } else if (
+    readCrs(xml, 'SplitToningShadowHue') != null ||
+    readCrs(xml, 'SplitToningHighlightHue') != null
+  ) {
     const zero = { hue: 0, sat: 0, lum: 0 }
     out.colorGrade = {
-      shadows: { hue: readNum(xml, 'SplitToningShadowHue') ?? 0, sat: readNum(xml, 'SplitToningShadowSaturation') ?? 0, lum: 0 },
+      shadows: {
+        hue: readNum(xml, 'SplitToningShadowHue') ?? 0,
+        sat: readNum(xml, 'SplitToningShadowSaturation') ?? 0,
+        lum: 0,
+      },
       midtones: zero,
-      highlights: { hue: readNum(xml, 'SplitToningHighlightHue') ?? 0, sat: readNum(xml, 'SplitToningHighlightSaturation') ?? 0, lum: 0 },
+      highlights: {
+        hue: readNum(xml, 'SplitToningHighlightHue') ?? 0,
+        sat: readNum(xml, 'SplitToningHighlightSaturation') ?? 0,
+        lum: 0,
+      },
       global: zero,
       blending: 50,
       balance: readNum(xml, 'SplitToningBalance') ?? 0,

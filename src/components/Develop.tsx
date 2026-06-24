@@ -68,7 +68,10 @@ export function Develop() {
           const name = uniquePresetName(taken, preset.name)
           taken.add(name)
           if (preset.approximate) approximate = true
-          dispatch({ type: 'addUserPreset', preset: { id: newPresetId(), name, settings: preset.settings } })
+          dispatch({
+            type: 'addUserPreset',
+            preset: { id: newPresetId(), name, settings: preset.settings },
+          })
           added++
         }
       } catch {
@@ -77,7 +80,10 @@ export function Develop() {
     }
     if (added > 0) {
       const note = approximate ? ' — XMP looks are an approximate translation' : ''
-      dispatch({ type: 'notify', message: `Imported ${added} preset${added === 1 ? '' : 's'}${note}` })
+      dispatch({
+        type: 'notify',
+        message: `Imported ${added} preset${added === 1 ? '' : 's'}${note}`,
+      })
     }
     if (failed.length > 0) {
       dispatch({

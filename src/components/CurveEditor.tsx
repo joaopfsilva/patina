@@ -41,13 +41,12 @@ export function CurveEditor({ points, onChange, onCommit }: CurveEditorProps) {
         index = i
       }
     })
-    let next = points
     if (best > HIT_RADIUS) {
       // Insert a new point at the click position, keeping x order.
       const insertAt = points.findIndex((p) => p.x > pos.x)
       index = insertAt === -1 ? points.length : insertAt
       if (index === 0 || index === points.length) return // outside the endpoints
-      next = [...points.slice(0, index), pos, ...points.slice(index)]
+      const next = [...points.slice(0, index), pos, ...points.slice(index)]
       onChange(next)
     }
     setDrag(index)

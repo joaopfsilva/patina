@@ -13,7 +13,14 @@ interface MaskOverlayProps {
 
 type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'p1' | 'p2' | 'line'
 
-export function MaskOverlay({ dispW, dispH, mask, showTint, onChange, onCommit }: MaskOverlayProps) {
+export function MaskOverlay({
+  dispW,
+  dispH,
+  mask,
+  showTint,
+  onChange,
+  onCommit,
+}: MaskOverlayProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<{ handle: Handle; mask: Mask; px: number; py: number } | null>(null)
 
@@ -83,7 +90,15 @@ function renderRadial(
   const rx = mask.rx * W
   const ry = mask.ry * H
   const handle = (hx: number, hy: number, h: Handle, cursor: string) => (
-    <circle key={h} cx={hx} cy={hy} r={6} className="mask-handle" style={{ cursor }} onPointerDown={start(h)} />
+    <circle
+      key={h}
+      cx={hx}
+      cy={hy}
+      r={6}
+      className="mask-handle"
+      style={{ cursor }}
+      onPointerDown={start(h)}
+    />
   )
   return (
     <g>
@@ -141,9 +156,30 @@ function renderLinear(
       {guide(p1, 'mask-line-solid')}
       {guide(p2, 'mask-line-dashed')}
       <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} className="mask-axis" />
-      <circle cx={mid.x} cy={mid.y} r={9} className="mask-grip" style={{ cursor: 'move' }} onPointerDown={start('line')} />
-      <circle cx={p1.x} cy={p1.y} r={6} className="mask-handle" style={{ cursor: 'grab' }} onPointerDown={start('p1')} />
-      <circle cx={p2.x} cy={p2.y} r={6} className="mask-handle" style={{ cursor: 'grab' }} onPointerDown={start('p2')} />
+      <circle
+        cx={mid.x}
+        cy={mid.y}
+        r={9}
+        className="mask-grip"
+        style={{ cursor: 'move' }}
+        onPointerDown={start('line')}
+      />
+      <circle
+        cx={p1.x}
+        cy={p1.y}
+        r={6}
+        className="mask-handle"
+        style={{ cursor: 'grab' }}
+        onPointerDown={start('p1')}
+      />
+      <circle
+        cx={p2.x}
+        cy={p2.y}
+        r={6}
+        className="mask-handle"
+        style={{ cursor: 'grab' }}
+        onPointerDown={start('p2')}
+      />
     </g>
   )
 }

@@ -110,10 +110,18 @@ export function ExportDialog({ photo, onClose, onExport }: ExportDialogProps) {
               className="export-slider"
             />
             <div className="quality-chips">
-              <button className={`chip ${quality === 0.92 ? 'active' : ''}`} onClick={() => setQuality(0.92)} disabled={busy}>
+              <button
+                className={`chip ${quality === 0.92 ? 'active' : ''}`}
+                onClick={() => setQuality(0.92)}
+                disabled={busy}
+              >
                 High
               </button>
-              <button className={`chip ${quality === 0.8 ? 'active' : ''}`} onClick={() => setQuality(0.8)} disabled={busy}>
+              <button
+                className={`chip ${quality === 0.8 ? 'active' : ''}`}
+                onClick={() => setQuality(0.8)}
+                disabled={busy}
+              >
                 Medium
               </button>
             </div>

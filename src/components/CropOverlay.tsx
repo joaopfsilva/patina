@@ -88,7 +88,9 @@ export function CropOverlay({ dispW, dispH, initialCrop, onApply, onCancel }: Cr
     if (prev.w !== dispW || prev.h !== dispH) {
       const sx = dispW / prev.w
       const sy = dispH / prev.h
-      setRect((r) => clampRect({ x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy }, dispW, dispH))
+      setRect((r) =>
+        clampRect({ x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy }, dispW, dispH),
+      )
       prevDims.current = { w: dispW, h: dispH }
     }
   }, [dispW, dispH])
@@ -150,13 +152,7 @@ export function CropOverlay({ dispW, dispH, initialCrop, onApply, onCancel }: Cr
 
   return (
     <div className="crop-overlay">
-      <svg
-        ref={svgRef}
-        width={dispW}
-        height={dispH}
-        onPointerMove={onMove}
-        onPointerUp={onUp}
-      >
+      <svg ref={svgRef} width={dispW} height={dispH} onPointerMove={onMove} onPointerUp={onUp}>
         <path
           d={`M0,0 H${dispW} V${dispH} H0 Z M${x},${y} V${y + h} H${x + w} V${y} Z`}
           fillRule="evenodd"
@@ -216,10 +212,7 @@ export function CropOverlay({ dispW, dispH, initialCrop, onApply, onCancel }: Cr
             ))}
           </select>
         </label>
-        <button
-          className="btn"
-          onClick={() => setRect({ x: 0, y: 0, w: dispW, h: dispH })}
-        >
+        <button className="btn" onClick={() => setRect({ x: 0, y: 0, w: dispW, h: dispH })}>
           Reset
         </button>
         <button className="btn" onClick={onCancel}>

@@ -32,7 +32,12 @@ function makeCanvas(): [HTMLCanvasElement, CanvasRenderingContext2D] {
   return [canvas, ctx]
 }
 
-function verticalGradient(ctx: CanvasRenderingContext2D, stops: [number, string][], y0 = 0, y1 = H) {
+function verticalGradient(
+  ctx: CanvasRenderingContext2D,
+  stops: [number, string][],
+  y0 = 0,
+  y1 = H,
+) {
   const g = ctx.createLinearGradient(0, y0, 0, y1)
   for (const [pos, color] of stops) g.addColorStop(pos, color)
   ctx.fillStyle = g

@@ -71,7 +71,6 @@ export async function saveExport(
   return true
 }
 
-
 export interface NativeDecoded {
   /** 16-bit linear f16 source (proxy or full-res), ready for an RGBA16F upload. */
   source: SourceImage
@@ -105,7 +104,9 @@ export async function decodeRawNative(path: string, maxEdge: number): Promise<Na
   // Reinterpret the raw bytes as f16 (host-endian == little-endian on macOS,
   // matching the Rust writer). Zero-copy when the buffer is exact, else sliced.
   const exact = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-  const buf = exact ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  const buf = exact
+    ? bytes.buffer
+    : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
   const data = new Uint16Array(buf)
   remove(res.temp_path).catch(() => {}) // best-effort cleanup; OS clears $TMPDIR anyway
 
@@ -134,7 +135,11 @@ export async function pickTiffSavePath(suggestedName: string): Promise<string | 
  * scatters each into a raster scratch file on disk, then encodes — so a 100 MP
  * result never lives in JS or on the GPU all at once.
  */
-export async function tiffStreamOpen(rawPath: string, width: number, height: number): Promise<void> {
+export async function tiffStreamOpen(
+  rawPath: string,
+  width: number,
+  height: number,
+): Promise<void> {
   const { invoke } = await import('@tauri-apps/api/core')
   await invoke('export_tiff_open', { rawPath, width, height })
 }
@@ -151,7 +156,10 @@ export async function tiffStreamWriteTile(
   const { writeFile, remove } = await import('@tauri-apps/plugin-fs')
   const { invoke } = await import('@tauri-apps/api/core')
   const dataPath = `${rawPath}.tile`
-  await writeFile(dataPath, new Uint8Array(tileData.buffer, tileData.byteOffset, tileData.byteLength))
+  await writeFile(
+    dataPath,
+    new Uint8Array(tileData.buffer, tileData.byteOffset, tileData.byteLength),
+  )
   try {
     await invoke('export_tiff_write_tile', { rawPath, dataPath, fullWidth, x0, y0, tileW, tileH })
   } finally {
@@ -159,7 +167,12 @@ export async function tiffStreamWriteTile(
   }
 }
 
-export async function tiffStreamFinalize(rawPath: string, outPath: string, width: number, height: number): Promise<void> {
+export async function tiffStreamFinalize(
+  rawPath: string,
+  outPath: string,
+  width: number,
+  height: number,
+): Promise<void> {
   const { invoke } = await import('@tauri-apps/api/core')
   await invoke('export_tiff_finalize', { rawPath, outPath, width, height })
 }
@@ -183,5 +196,18 @@ export function basename(path: string): string {
 
 export function isRawPath(path: string): boolean {
   const ext = path.toLowerCase().split('.').pop() ?? ''
-  return ['raf', 'dng', 'nef', 'nrw', 'arw', 'cr2', 'cr3', 'orf', 'rw2', 'pef', 'srw', 'x3f'].includes(ext)
+  return [
+    'raf',
+    'dng',
+    'nef',
+    'nrw',
+    'arw',
+    'cr2',
+    'cr3',
+    'orf',
+    'rw2',
+    'pef',
+    'srw',
+    'x3f',
+  ].includes(ext)
 }

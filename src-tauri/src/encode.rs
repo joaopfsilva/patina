@@ -11,26 +11,45 @@ use std::path::Path;
 fn encode_rgb16(data: Vec<u16>, width: u32, height: u32) -> Result<Vec<u8>, String> {
     let expected = width as usize * height as usize * 3;
     if data.len() != expected {
-        return Err(format!("buffer is {} samples, expected {}", data.len(), expected));
+        return Err(format!(
+            "buffer is {} samples, expected {}",
+            data.len(),
+            expected
+        ));
     }
     let buf = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(width, height, data)
         .ok_or("buffer size did not match dimensions")?;
     let mut out = Vec::new();
     image::DynamicImage::ImageRgb16(buf)
-        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Tiff)
+        .write_to(
+            &mut std::io::Cursor::new(&mut out),
+            image::ImageFormat::Tiff,
+        )
         .map_err(|e| format!("tiff encode failed: {e}"))?;
     Ok(out)
 }
 
 /// Read an interleaved 16-bit RGB buffer (little-endian) from `in_path` and write
 /// a 16-bit RGB TIFF to `out_path`. The temp input avoids a large IPC payload.
-pub fn encode_tiff16_file(in_path: &str, out_path: &str, width: u32, height: u32) -> Result<(), String> {
+pub fn encode_tiff16_file(
+    in_path: &str,
+    out_path: &str,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
     let bytes = std::fs::read(Path::new(in_path)).map_err(|e| format!("read failed: {e}"))?;
     let expected = width as usize * height as usize * 3 * 2;
     if bytes.len() != expected {
-        return Err(format!("input is {} bytes, expected {}", bytes.len(), expected));
+        return Err(format!(
+            "input is {} bytes, expected {}",
+            bytes.len(),
+            expected
+        ));
     }
-    let data: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let data: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
     let tiff = encode_rgb16(data, width, height)?;
     std::fs::write(Path::new(out_path), &tiff).map_err(|e| format!("write failed: {e}"))?;
     Ok(())
@@ -64,7 +83,11 @@ pub fn export_write_tile(
     let bytes = std::fs::read(data_path).map_err(|e| format!("tile read failed: {e}"))?;
     let row_bytes = tile_w as usize * 3 * 2;
     if bytes.len() != row_bytes * tile_h as usize {
-        return Err(format!("tile is {} bytes, expected {}", bytes.len(), row_bytes * tile_h as usize));
+        return Err(format!(
+            "tile is {} bytes, expected {}",
+            bytes.len(),
+            row_bytes * tile_h as usize
+        ));
     }
     let mut f = std::fs::OpenOptions::new()
         .write(true)
@@ -73,15 +96,22 @@ pub fn export_write_tile(
     let stride = full_width as u64 * 3 * 2;
     for r in 0..tile_h as u64 {
         let off = (y0 as u64 + r) * stride + x0 as u64 * 3 * 2;
-        f.seek(SeekFrom::Start(off)).map_err(|e| format!("seek failed: {e}"))?;
+        f.seek(SeekFrom::Start(off))
+            .map_err(|e| format!("seek failed: {e}"))?;
         let start = r as usize * row_bytes;
-        f.write_all(&bytes[start..start + row_bytes]).map_err(|e| format!("write failed: {e}"))?;
+        f.write_all(&bytes[start..start + row_bytes])
+            .map_err(|e| format!("write failed: {e}"))?;
     }
     Ok(())
 }
 
 /// Encode the assembled raster scratch file to a 16-bit TIFF, then delete it.
-pub fn export_finalize(raw_path: &str, out_path: &str, width: u32, height: u32) -> Result<(), String> {
+pub fn export_finalize(
+    raw_path: &str,
+    out_path: &str,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
     encode_tiff16_file(raw_path, out_path, width, height)?;
     std::fs::remove_file(raw_path).ok();
     Ok(())
@@ -105,7 +135,8 @@ mod tests {
         }
 
         let tiff = encode_rgb16(data.clone(), w, h).expect("encode");
-        let decoded = image::load_from_memory_with_format(&tiff, image::ImageFormat::Tiff).expect("decode");
+        let decoded =
+            image::load_from_memory_with_format(&tiff, image::ImageFormat::Tiff).expect("decode");
 
         assert_eq!(decoded.width(), w);
         assert_eq!(decoded.height(), h);

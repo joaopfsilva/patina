@@ -20,7 +20,8 @@ import {
 } from './platform'
 import { AppProvider, filterPhotos, useApp } from './state/store'
 
-const IMPORT_ACCEPT = 'image/*,.raf,.dng,.nef,.nrw,.arw,.cr2,.cr3,.orf,.rw2,.pef,.srw,.x3f,.tif,.tiff'
+const IMPORT_ACCEPT =
+  'image/*,.raf,.dng,.nef,.nrw,.arw,.cr2,.cr3,.orf,.rw2,.pef,.srw,.x3f,.tif,.tiff'
 // Editing proxy long-edge for native RAW: keeps interaction fast and memory
 // bounded regardless of sensor size; export re-decodes full resolution.
 const PROXY_MAX_EDGE = 3840
@@ -91,7 +92,11 @@ function Shell() {
           dispatch({ type: 'setModule', module: 'library' })
         }
         if (failed.length > 0) {
-          dispatch({ type: 'notify', message: `Couldn't import: ${failed.join(', ')}`, kind: 'error' })
+          dispatch({
+            type: 'notify',
+            message: `Couldn't import: ${failed.join(', ')}`,
+            kind: 'error',
+          })
         }
       } finally {
         setImportProgress(null)
@@ -138,7 +143,11 @@ function Shell() {
           dispatch({ type: 'setModule', module: 'library' })
         }
         if (failed.length > 0) {
-          dispatch({ type: 'notify', message: `Couldn't import: ${failed.join(', ')}`, kind: 'error' })
+          dispatch({
+            type: 'notify',
+            message: `Couldn't import: ${failed.join(', ')}`,
+            kind: 'error',
+          })
         }
       } finally {
         setImportProgress(null)
@@ -262,7 +271,10 @@ function Shell() {
         void handleImport(e.dataTransfer.files)
       }}
     >
-      <TopBar onImport={() => void triggerImport()} onExport={() => selected && setShowExport(true)} />
+      <TopBar
+        onImport={() => void triggerImport()}
+        onExport={() => selected && setShowExport(true)}
+      />
       {state.module === 'library' ? <Library /> : <Develop />}
       <Filmstrip
         photos={photos}
@@ -286,7 +298,11 @@ function Shell() {
       />
       {dragging && <div className="drop-overlay">Drop photos to import</div>}
       {showExport && selected && (
-        <ExportDialog photo={selected} onClose={() => setShowExport(false)} onExport={handleExport} />
+        <ExportDialog
+          photo={selected}
+          onClose={() => setShowExport(false)}
+          onExport={handleExport}
+        />
       )}
       <div className="toast-stack">
         {importProgress && importProgress.done < importProgress.total && (

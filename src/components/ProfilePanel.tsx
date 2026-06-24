@@ -44,7 +44,10 @@ export function ProfilePanel({ edits, onChange, onCommit, onNotify }: ProfilePan
   return (
     <>
       <div className="profile-list">
-        <div className={`profile-item ${!edits.profile ? 'active' : ''}`} onClick={() => select(undefined)}>
+        <div
+          className={`profile-item ${!edits.profile ? 'active' : ''}`}
+          onClick={() => select(undefined)}
+        >
           None
         </div>
         {luts.map((l) => (
@@ -71,7 +74,9 @@ export function ProfilePanel({ edits, onChange, onCommit, onNotify }: ProfilePan
           e.target.value = ''
         }}
       />
-      <div className="profile-note">3D LUT applied after base tone — bring your own film-sim or creative cube.</div>
+      <div className="profile-note">
+        3D LUT applied after base tone — bring your own film-sim or creative cube.
+      </div>
     </>
   )
 }

@@ -256,7 +256,9 @@ function sanitizeHsl(raw: unknown): HslAdjust | null {
   if (!raw || typeof raw !== 'object') return null
   const bands = (v: unknown): number[] | null => {
     if (!Array.isArray(v) || v.length !== 8) return null
-    const nums = v.map((n) => (typeof n === 'number' && Number.isFinite(n) ? clamp(n, -100, 100) : null))
+    const nums = v.map((n) =>
+      typeof n === 'number' && Number.isFinite(n) ? clamp(n, -100, 100) : null,
+    )
     return nums.every((n): n is number => n !== null) ? nums : null
   }
   const o = raw as Record<string, unknown>

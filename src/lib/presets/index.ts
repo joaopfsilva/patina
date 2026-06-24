@@ -18,7 +18,11 @@ export interface ParsedPreset {
 export function parsePreset(filename: string, text: string): ParsedPreset[] {
   const ext = filename.toLowerCase().split('.').pop() ?? ''
   if (ext === 'xmp') {
-    const base = filename.replace(/\.[^.]+$/, '').trim().slice(0, 60) || 'Imported XMP'
+    const base =
+      filename
+        .replace(/\.[^.]+$/, '')
+        .trim()
+        .slice(0, 60) || 'Imported XMP'
     const settings = sanitizeSettings(parseXmp(text))
     return settings ? [{ name: base, settings, approximate: true }] : []
   }

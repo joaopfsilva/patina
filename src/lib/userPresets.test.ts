@@ -138,7 +138,11 @@ describe('color grading in presets', () => {
     edits.colorGrade.shadows.hue = 220
     edits.colorGrade.shadows.sat = 25
     edits.colorGrade.balance = -20
-    const preset = { id: 'x', name: 'Teal Shadows', settings: settingsFromEdits(edits, ['colorgrade']) }
+    const preset = {
+      id: 'x',
+      name: 'Teal Shadows',
+      settings: settingsFromEdits(edits, ['colorgrade']),
+    }
     const imported = parsePresetFile(serializePresets([preset]))
     expect(imported[0].settings.colorGrade?.shadows.hue).toBe(220)
     expect(imported[0].settings.colorGrade?.balance).toBe(-20)
@@ -174,13 +178,25 @@ describe('sanitizeSettings', () => {
   })
 
   it('validates curve shape and clamps points', () => {
-    const good = sanitizeSettings({ curve: [{ x: -1, y: 2 }, { x: 1, y: 1 }] })!
+    const good = sanitizeSettings({
+      curve: [
+        { x: -1, y: 2 },
+        { x: 1, y: 1 },
+      ],
+    })!
     expect(good.curve).toEqual([
       { x: 0, y: 1 },
       { x: 1, y: 1 },
     ])
     expect(sanitizeSettings({ curve: [{ x: 0, y: 0 }] })).toBeNull() // too few points
-    expect(sanitizeSettings({ curve: [{ x: 0, y: 'a' }, { x: 1, y: 1 }] })).toBeNull()
+    expect(
+      sanitizeSettings({
+        curve: [
+          { x: 0, y: 'a' },
+          { x: 1, y: 1 },
+        ],
+      }),
+    ).toBeNull()
   })
 
   it('validates HSL band arrays', () => {

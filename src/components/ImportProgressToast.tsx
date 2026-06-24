@@ -1,9 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  overallProgress,
-  withinFileProgress,
-  type ImportProgress,
-} from '../lib/importProgress'
+import { overallProgress, withinFileProgress, type ImportProgress } from '../lib/importProgress'
 import { isRawFile } from '../lib/raw/decode'
 
 const STAGE_LABELS: Record<string, string> = {

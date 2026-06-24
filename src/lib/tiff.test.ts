@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { encodeTiffRgb16 } from './tiff'
 
 /** Parse our own TIFF back far enough to prove the 16-bit samples survive. */
-async function readBack(blob: Blob): Promise<{ width: number; height: number; bits: number[]; samples: Uint16Array }> {
+async function readBack(
+  blob: Blob,
+): Promise<{ width: number; height: number; bits: number[]; samples: Uint16Array }> {
   const buf = await blob.arrayBuffer()
   const dv = new DataView(buf)
   expect(dv.getUint8(0)).toBe(0x49) // "II"

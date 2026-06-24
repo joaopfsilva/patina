@@ -60,7 +60,14 @@ export function buildProxyPhoto(
 ): Photo {
   // f16 proxies have no ImageBitmap, so the thumbnail is GPU-rendered.
   const thumb = proxy.kind === 'bitmap' ? makeThumb(proxy.bitmap) : renderSourceThumbnail(proxy)
-  const photo = makePhoto(name, name.replace(/\.[^.]+$/, ''), source.fullWidth, source.fullHeight, thumb, meta)
+  const photo = makePhoto(
+    name,
+    name.replace(/\.[^.]+$/, ''),
+    source.fullWidth,
+    source.fullHeight,
+    thumb,
+    meta,
+  )
   photo.source = source
   putImage(photo.id, proxy)
   return photo
@@ -103,7 +110,14 @@ export async function importFiles(
       const { bitmap, meta } = await decodeImageFile(file, emit)
       emit('finishing')
       const title = file.name.replace(/\.[^.]+$/, '')
-      const photo = makePhoto(file.name, title, bitmap.width, bitmap.height, makeThumb(bitmap), meta)
+      const photo = makePhoto(
+        file.name,
+        title,
+        bitmap.width,
+        bitmap.height,
+        makeThumb(bitmap),
+        meta,
+      )
       putImage(photo.id, bitmapSource(bitmap))
       photos.push(photo)
     } catch (err) {

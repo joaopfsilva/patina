@@ -30,7 +30,9 @@ export function listLuts(): StoredLut[] {
 }
 
 /** The texture payload a render needs for `EditState.profile`, or null if none/unknown. */
-export function resolveLut(edits: EditState): { id: string; size: number; data: Float32Array } | null {
+export function resolveLut(
+  edits: EditState,
+): { id: string; size: number; data: Float32Array } | null {
   if (!edits.profile) return null
   const stored = luts.get(edits.profile)
   if (!stored) return null

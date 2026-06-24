@@ -89,10 +89,7 @@ export function Library() {
               : 'No photos match this filter'}
           </div>
         ) : (
-          <div
-            className="library-grid"
-            style={{ ['--cell' as string]: `${thumbSize}px` }}
-          >
+          <div className="library-grid" style={{ ['--cell' as string]: `${thumbSize}px` }}>
             {photos.map((p) => (
               <GridCell
                 key={p.id}
@@ -153,9 +150,7 @@ export function Library() {
                   {selected.meta?.model && (
                     <tr>
                       <td>Camera</td>
-                      <td>
-                        {[selected.meta.make, selected.meta.model].filter(Boolean).join(' ')}
-                      </td>
+                      <td>{[selected.meta.make, selected.meta.model].filter(Boolean).join(' ')}</td>
                     </tr>
                   )}
                   {selected.meta?.iso ? (

@@ -244,7 +244,14 @@ export const EFFECTS_SLIDERS: SliderSpec[] = [
 ]
 
 /** Local-adjustment sliders shown for the selected mask. */
-export const MASK_SLIDERS: { key: keyof MaskAdjust; label: string; min: number; max: number; step: number; decimals?: number }[] = [
+export const MASK_SLIDERS: {
+  key: keyof MaskAdjust
+  label: string
+  min: number
+  max: number
+  step: number
+  decimals?: number
+}[] = [
   { key: 'exposure', label: 'Exposure', min: -5, max: 5, step: 0.05, decimals: 2 },
   { key: 'contrast', label: 'Contrast', min: -100, max: 100, step: 1 },
   { key: 'highlights', label: 'Highlights', min: -100, max: 100, step: 1 },

@@ -9,7 +9,14 @@ import {
   tiffStreamWriteTile,
 } from '../platform'
 import { getImage, type SourceImage } from './imageStore'
-import { downloadBlob, exportFromSource, outputSize, renderTiff16, renderTiles, type TargetSize } from './offscreen'
+import {
+  downloadBlob,
+  exportFromSource,
+  outputSize,
+  renderTiff16,
+  renderTiles,
+  type TargetSize,
+} from './offscreen'
 import { encodeTiffRgb16 } from './tiff'
 
 export type ExportFormat = 'jpeg' | 'tiff' | 'instagram'
@@ -70,7 +77,10 @@ export function instagramTarget(
   const { vw, vh, crop } = viewSize(photo, edits)
   if (preset.w === 0) {
     const scale = 1080 / Math.max(vw, vh)
-    return { target: { w: Math.max(1, Math.round(vw * scale)), h: Math.max(1, Math.round(vh * scale)) }, edits }
+    return {
+      target: { w: Math.max(1, Math.round(vw * scale)), h: Math.max(1, Math.round(vh * scale)) },
+      edits,
+    }
   }
   const aspect = preset.w / preset.h
   let { x: cx, y: cy, w: cw, h: ch } = crop
@@ -83,11 +93,18 @@ export function instagramTarget(
     ch = crop.h * frac
     cy = crop.y + (crop.h - ch) / 2
   }
-  return { target: { w: preset.w, h: preset.h }, edits: { ...edits, crop: { x: cx, y: cy, w: cw, h: ch } } }
+  return {
+    target: { w: preset.w, h: preset.h },
+    edits: { ...edits, crop: { x: cx, y: cy, w: cw, h: ch } },
+  }
 }
 
 /** Final output pixel dimensions for the chosen settings (for the dialog preview). */
-export function outputDimensions(photo: Photo, edits: EditState, s: ExportSettings): { w: number; h: number } {
+export function outputDimensions(
+  photo: Photo,
+  edits: EditState,
+  s: ExportSettings,
+): { w: number; h: number } {
   if (s.format === 'instagram') {
     const preset = INSTAGRAM_PRESETS.find((p) => p.id === s.igPresetId) ?? INSTAGRAM_PRESETS[0]
     return instagramTarget(photo, edits, preset).target
@@ -114,7 +131,9 @@ export async function runExport(
   // Full-res source: native re-decodes the RAW at full size (16-bit f16); web
   // already holds the full image in the store.
   const source: SourceImage | undefined =
-    isTauri() && photo.source ? (await decodeRawNative(photo.source.path, 0)).source : getImage(photo.id)
+    isTauri() && photo.source
+      ? (await decodeRawNative(photo.source.path, 0)).source
+      : getImage(photo.id)
   if (!source) throw new Error('No image data to export')
 
   const base = photo.name.replace(/\.[^.]+$/, '')
