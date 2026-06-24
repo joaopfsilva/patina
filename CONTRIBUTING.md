@@ -1,65 +1,104 @@
 # Contributing to Patina
 
-Thanks for your interest in Patina! This is a RAW photo editor that ships from
-one codebase as a web app and a native macOS app (Tauri). Contributions —
-issues, fixes, features, docs — are welcome.
+Thanks for your interest in improving Patina! This guide covers how to set up
+the project, the conventions we follow, and how to get a change merged.
 
-## Getting set up
+Patina is a Lightroom/Capture One-style RAW photo editor that ships from **one
+codebase** as both a static **web app** and a native **macOS app** (Tauri).
+Before diving in, skim the [README](README.md) and
+[.claude/ARCHITECTURE.md](.claude/ARCHITECTURE.md) — the latter explains how a
+photo flows through decode → edit → render → encode → export.
 
-**Prerequisites**
+## Ways to contribute
 
-- **Node.js 20+** and **pnpm** (`corepack enable` installs pnpm).
-- For the native macOS app only: **Rust** ([rustup](https://rustup.rs)) and the
-  Xcode command-line tools (`xcode-select --install`).
-- A **WebGL2-capable** browser (recent Chrome, Edge, Firefox, or Safari).
+- **Report a bug** — open an issue using the Bug report template. For rendering
+  bugs, please include your **browser, OS, and whether WebGL2 is available**
+  (visit `chrome://gpu` or `about:support`), since the pipeline depends on
+  WebGL2 float render targets.
+- **Suggest a feature** — open an issue using the Feature request template.
+- **Send a pull request** — see the workflow below. For anything non-trivial,
+  please open an issue first so we can agree on the approach before you build.
+
+## Prerequisites
+
+- **Node.js 20+** and **pnpm** — run `corepack enable` to get pnpm (an `.nvmrc`
+  pins the Node major version).
+- A **WebGL2-capable browser** for the web app.
+- **Native macOS build only:** [Rust](https://rustup.rs) and the Xcode
+  command-line tools (`xcode-select --install`).
+
+## Getting started
 
 ```bash
 pnpm install
-pnpm dev          # web app at http://localhost:5173
+pnpm dev          # web dev server -> http://localhost:5173
 pnpm tauri:dev    # native macOS window (same UI)
 ```
 
-The app launches with six generated sample photos, so you can work on every
-feature without supplying any files.
+The app launches with six generated sample photos, so every tool works
+immediately — no files needed.
 
-## Before you open a pull request
+## Definition of done
 
-Run the same checks CI runs — all must pass:
+A change is ready to submit when these are green:
 
 ```bash
 pnpm lint         # ESLint
+pnpm format:check # Prettier (run `pnpm format` to fix)
 pnpm typecheck    # tsc --noEmit
 pnpm test         # vitest
-pnpm build        # production web build
-pnpm format       # apply Prettier (or `pnpm format:check`)
+pnpm build        # web production build
 ```
 
-For changes to the native Rust code (`src-tauri/`):
+Please also make sure the **web build is unaffected by native-only changes** —
+Tauri APIs are lazy-imported behind `isTauri()` so the web bundle never loads
+them. CI runs all of the above on every pull request, plus `cargo fmt --check`
+and `cargo check` for changes under `src-tauri/`.
 
-```bash
-cargo fmt --manifest-path src-tauri/Cargo.toml
-cargo check --manifest-path src-tauri/Cargo.toml
-```
+## Conventions & gotchas
 
-## Guidelines
+- **Editing is non-destructive.** Change normalized `EditState` params, never
+  pixels. `setEdits` = live; `commit` = a history snapshot (deep-cloned).
+- **GLSL ES 1.0** cannot index a uniform array by a function parameter — only a
+  constant-bound loop index. `PhotoCanvas` has no error boundary, so a shader
+  compile error blanks the whole app; compile the shader manually to debug.
+- **Native RAW** edits a downscaled proxy; export re-decodes full-res from
+  `Photo.source`.
+- **Keep the docs in sync.** If you touch the decode/encode path, the render
+  pipeline, the import/export flow, or the data model, update the matching
+  section of [.claude/ARCHITECTURE.md](.claude/ARCHITECTURE.md), and append a
+  short "why" entry to [.claude/JOURNAL.md](.claude/JOURNAL.md).
 
-- **Read [.claude/ARCHITECTURE.md](.claude/ARCHITECTURE.md) first** — it explains
-  how a photo flows decode → edit → render → encode → export, and the file map.
-- **Editing is non-destructive.** Change normalized `EditState` parameters, never
-  pixels. `setEdits` is live; `commit` pushes a history snapshot.
-- **Keep the web bundle clean.** Native-only (Tauri) APIs are lazy-imported
-  behind `isTauri()` in `src/platform/` so the web build never loads them.
-- **Add tests** for new logic (`*.test.ts`, run by vitest).
-- **Match the surrounding style** — Prettier + ESLint enforce it (no semicolons,
-  single quotes, 2-space indent).
-- **Commit messages** follow a short, imperative, conventional style
-  (`feat:`, `fix:`, `docs:`, `chore:`, …) and explain the *why*.
+## Pull request workflow
 
-## Reporting bugs & proposing features
+1. **Fork** the repo and create a feature branch off `main`
+   (e.g. `feat/brush-masking` or `fix/crop-mask-coords`).
+2. Make your change with focused commits and clear messages.
+3. Run `pnpm typecheck` and `pnpm test` locally — both must pass.
+4. Open a PR against `main`, fill out the PR template, and link any related
+   issue. `main` is protected: every change lands through a reviewed PR, so a
+   maintainer will review before merge.
+5. Address review feedback by pushing follow-up commits to the same branch.
 
-Use the issue templates. For bugs, include your OS, browser (and version), and
-whether it's the web or native build. For security issues, see
-[SECURITY.md](SECURITY.md) — please don't open a public issue.
+Keep PRs small and single-purpose where you can — they're far easier to review
+and merge.
 
-By contributing, you agree your work is licensed under the project's
-[MIT license](LICENSE).
+## A note on AI-agent files (`.claude/`)
+
+This repo ships its docs and AI-agent instructions in `.claude/`
+(`CLAUDE.md`, `JOURNAL.md`, `ARCHITECTURE.md`). These files can influence how an
+AI coding assistant behaves, so changes to them are treated as security-relevant
+and require maintainer review (see [`.github/CODEOWNERS`](.github/CODEOWNERS)).
+Please don't add instructions that tell an agent to run external commands, fetch
+remote scripts, or exfiltrate data. Documentation edits (clarifying how the code
+works) are very welcome.
+
+## Reporting security issues
+
+Please **do not** open a public issue for security vulnerabilities. See
+[SECURITY.md](SECURITY.md) for how to report privately.
+
+## License
+
+By contributing, you agree that your contributions are licensed under the
+project's [MIT License](LICENSE).

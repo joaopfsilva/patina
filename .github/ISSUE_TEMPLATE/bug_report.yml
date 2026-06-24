@@ -1,46 +1,59 @@
 name: Bug report
-description: Report something that isn't working
-labels: [bug]
+description: Report something that isn't working as expected
+labels: ['bug']
 body:
   - type: markdown
     attributes:
-      value: Thanks for taking the time to file a bug report.
+      value: |
+        Thanks for filing a bug! Please fill in as much as you can — rendering
+        issues in particular depend a lot on your browser and GPU.
   - type: textarea
-    id: summary
+    id: what-happened
     attributes:
       label: What happened?
-      description: What you did, what you expected, and what actually happened.
+      description: A clear description of the bug, and what you expected instead.
     validations:
       required: true
   - type: textarea
-    id: repro
+    id: steps
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Import …
-        2. Open Develop and …
-        3. See …
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
   - type: dropdown
-    id: build
+    id: target
     attributes:
       label: Which build?
       options:
-        - Web (browser)
+        - Web
         - Native macOS app
+        - Both / not sure
     validations:
       required: true
   - type: input
-    id: env
+    id: browser-os
     attributes:
-      label: OS and browser (with versions)
-      placeholder: macOS 15.1, Chrome 141
-  - type: input
-    id: filetype
-    attributes:
-      label: File type (if relevant)
-      placeholder: Fujifilm X-T5 compressed RAF
+      label: Browser & OS
+      description: e.g. "Chrome 138 on macOS 15", "Firefox 140 on Windows 11".
+    validations:
+      required: true
   - type: textarea
-    id: console
+    id: webgl
     attributes:
-      label: Console errors / logs
-      render: shell
+      label: WebGL2 / GPU info (for rendering bugs)
+      description: >
+        Paste the relevant lines from chrome://gpu or about:support, or note
+        whether the app showed a WebGL2 error.
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Console errors, screenshots, a sample file, etc.
+    validations:
+      required: false

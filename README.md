@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Stack](https://img.shields.io/badge/stack-React%20%C2%B7%20TypeScript%20%C2%B7%20WebGL2%20%C2%B7%20Tauri-2d8ceb)
 
-Patina is a Lightroom/Capture One-style RAW photo editor that runs entirely
+Patina is a RAW photo editor that runs entirely
 client-side — including real RAW decoding of Fujifilm `.RAF` files via LibRaw.
 It ships as **two targets from one codebase**:
 
@@ -187,7 +187,7 @@ Full detail in **[.claude/ARCHITECTURE.md](.claude/ARCHITECTURE.md)**. In short:
 
 ## License
 
-[MIT](LICENSE) © 2026 João Silva — free to use, modify, and distribute,
+[MIT](LICENSE) © Code And Waves — free to use, modify, and distribute,
 including commercially; just keep the copyright notice.
 
 Third-party components keep their own licenses. Notably, the native build
